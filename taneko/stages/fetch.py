@@ -14,6 +14,7 @@ import contextlib
 import glob
 import itertools
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -88,6 +89,21 @@ def connection_args(cli, meta) -> list:
     return ["-N", str(n), "--http-chunk-size", "10M"] if n > 1 else []
 
 
+def _has_firefox() -> bool:
+    """yt-dlp 找得到 Firefox 的登录信息吗（位置照 yt-dlp 的 cookies.py）。找不到时它会直接报错，什么都不下。"""
+    env, home = os.environ.get, Path.home()
+    roots = [Path(env("APPDATA") or home) / "Mozilla/Firefox", Path(env("XDG_CONFIG_HOME") or home / ".config") / "mozilla/firefox",
+             Path(env("LOCALAPPDATA") or home) / "Packages/Mozilla.Firefox_n80bbvh6b1yt2/LocalCache/Roaming/Mozilla/Firefox"]
+    roots += [home / p for p in ("Library/Application Support/Firefox", ".mozilla/firefox", "snap/firefox/common/.mozilla/firefox",
+                                 ".var/app/org.mozilla.firefox/config/mozilla/firefox", ".var/app/org.mozilla.firefox/.mozilla/firefox")]
+    return any(next(r.glob(p + "/cookies.sqlite"), None) for r in roots for p in ("*", "Profiles/*"))
+
+
+# 只要一个视频：网址带 &list= 时只下它自己；网址就是一个列表时一个都不下（不然会互相覆盖，或者下成别的视频）
+ONE = ["-q", "--no-warnings", "--no-playlist", "-I", "1", "--match-filters", "!playlist_index", "--match-filters", "playlist_count=1"]
+MANY = "这个网址里不止一个视频（例如播放列表、合集）。打开要下的那个视频，把它自己的网址写进 meta.json 的 source_url，再重跑。"
+
+
 class _Job:
     """一次 fetch 要用的东西：项目、格式、cookies、yt-dlp 命令。"""
 
@@ -100,19 +116,24 @@ class _Job:
         self.sec = meta.get("section", {}) or {}
         fcfg = meta.get("fetch", {}) or {}
         self.fmt = a.format or fcfg.get("format") or "bv*+ba/b"
-        browser = a.browser or fcfg.get("browser") or "firefox"
+        browser, cfile = a.browser or fcfg.get("browser"), a.cookies or fcfg.get("cookies")
+        if not browser and not cfile and not _has_firefox():
+            browser = "none"
+            print("这台机器上没有 Firefox 的登录信息，这次不登录下载。要用别的浏览器，见 README 的“不用 Firefox？”")
+        browser = browser or "firefox"
         self.out = video_path(self.d, meta)
         self.name = self.out.name[:-len(".mkv")]
         self.parts = self.d / "_parts"
-        self.ytdlp = tool_cmd("yt-dlp", "yt_dlp")
+        self.ytdlp = tool_cmd("yt-dlp", "yt_dlp") + ONE
         self.cookies = [] if browser == "none" else ["--cookies-from-browser", browser]
-        cfile = a.cookies or fcfg.get("cookies")   # 没有浏览器的服务器：用从浏览器导出的 cookies.txt
-        if cfile:
-            self.cookies = ["--cookies", str(self.d / cfile)]   # 相对路径从项目文件夹算
+        if cfile:       # 没有浏览器的服务器：用从浏览器导出的 cookies.txt。相对路径从项目文件夹算
+            cfile = self.d / os.path.expanduser(cfile)
+            cfile.is_file() or die("找不到 cookies 文件 %s" % cfile)     # yt-dlp 不会报错，只会当成没登录
+            self.cookies = ["--cookies", str(cfile)]
         self.conn = connection_args(getattr(a, "connections", None), fcfg.get("connections", 1))
 
     def piece(self, path: Path, ta: float, tb: float) -> int:
-        cmd = self.ytdlp + ["-q", "--no-warnings"] + self.cookies + self.conn + [
+        cmd = self.ytdlp + self.cookies + self.conn + [
             "-f", self.fmt, "--download-sections", "*%.3f-%.3f" % (ta, tb),
             "--downloader-args", "ffmpeg_i:-copyts", "--merge-output-format", "mkv",
             "--remux-video", "mkv", "--ppa", "VideoRemuxer+ffmpeg_i:-copyts",     # 画面和声音在一个文件里时不用合并，要另外换成 mkv
@@ -136,14 +157,16 @@ def _fetch_whole(j: _Job) -> None:
     """整条视频：yt-dlp 直接下，断了重跑会从 .part 接着下；下完检查视频和音频。"""
     print("下载整条视频，格式 %s（断了重跑同一条命令，会接着下）" % j.fmt, flush=True)
     print("正在取视频地址（有时要等十几秒）……", flush=True)
-    p = subprocess.Popen(j.ytdlp + ["-q", "--no-warnings", "--progress", "--newline"] + j.cookies + j.conn + [
+    p = subprocess.Popen(j.ytdlp + ["--progress", "--newline"] + j.cookies + j.conn + [
         "-f", j.fmt, "--merge-output-format", "mkv", "--remux-video", "mkv", "--no-simulate", "--abort-on-unavailable-fragments",
         "-O", "before_dl:SIZES %(requested_formats.:.filesize)j %(filesize,filesize_approx)j",
         "--progress-template", "download:GOT %(progress.downloaded_bytes)s %(info.format_id)s",
         "-P", str(j.d), "-o", j.name.replace("%", "%%") + ".%(ext)s", j.url], stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     rc = progress.from_ytdlp(p.stdout)
     rc = p.wait() or rc
-    if rc != 0 or not j.out.exists():
+    if rc == 0 and not j.out.exists():
+        die(MANY)
+    if rc != 0:
         die("下载没有完成（退出码 %s）。重跑同一条命令会接着下。" % rc)
     ok, msg = stitch.verify(j.out, need_video=False, own=lambda *_: True)    # 缺了片 yt-dlp 会报错，所以还有空档就是源视频自带的
     print("检查结果：" + msg)
@@ -155,9 +178,9 @@ def _fetch_whole(j: _Job) -> None:
 def _formats(j: _Job) -> list:
     """yt-dlp 选中的格式（视频+音频时是两个）。不是单个文件、也不是 HLS 播放列表，就抛 NoIndex。"""
     for n in (1, 2):    # B 站等偶尔临时拒绝，过几秒再试一次就好（2026-11-17 在 WSL 上遇到）
-        r = subprocess.run(j.ytdlp + ["-q", "--no-warnings", "-j", "--encoding", "utf-8"] + j.cookies + ["-f", j.fmt, j.url],
+        r = subprocess.run(j.ytdlp + ["-j", "--encoding", "utf-8"] + j.cookies + ["-f", j.fmt, j.url],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
-        if r.returncode == 0 and r.stdout.strip():
+        if r.returncode == 0:
             break
         time.sleep(5 * (n < 2))
     else:
@@ -166,7 +189,7 @@ def _formats(j: _Job) -> list:
         die("yt-dlp 取不到这个视频的信息：%s\n网站要求登录时（例如 YouTube 说要确认不是机器人），在浏览器里登录这个网站，"
             "再在 meta.json 的 \"fetch\" 里写 \"browser\": \"firefox\"（或你用的浏览器），然后重跑。"
             "\n没有浏览器的服务器：从浏览器导出 cookies.txt，在 \"fetch\" 里写 \"cookies\": \"文件路径\"。" % why)
-    info = json.loads(r.stdout.strip().splitlines()[-1])
+    info = json.loads((r.stdout.strip() or die(MANY)).splitlines()[-1])
     (w0, w1), dur = j.want["range"], info.get("duration")       # 直播的时长还在变，不能信；没报时长就照旧下
     if dur and info.get("live_status") not in ("is_live", "post_live") and (w0 >= dur or w1 > dur + stitch.tolerance(w1 - w0)):
         die("视频只有 %s 长，要下的是 %s → %s。改 meta.json 里的 \"download\"，再重跑。（要是网站把时长写错了，用 fetch 加 --sections 直接下）"

@@ -85,7 +85,7 @@ taneko doctor
 
 缺什么，它会告诉你怎么装。
 
-Taneko 默认读取 Firefox 的登录信息（cookies），能下更多视频，比如会员视频。不用 Firefox 也能下。
+Taneko 默认读取 Firefox 的登录信息（cookies），能下更多视频，比如会员视频。没装 Firefox 也能下，只是不登录。
 
 ### 2. 建一个项目
 
@@ -93,8 +93,8 @@ Taneko 默认读取 Firefox 的登录信息（cookies），能下更多视频，
 taneko init game3 "https://www.youtube.com/watch?v=..." --section 4:13:00-5:08:00
 ```
 
-- `game3`：项目名，也是下好的文件名（`game3.mkv`）。
-- 网址：前后加英文引号，免得 `&` 之类的符号被终端误读。
+- `game3`：项目名，也是下好的文件名（`game3.mkv`），所以不能有 `:`、`?`、`*` 之类的符号。
+- 网址：前后加英文引号，免得 `&` 之类的符号被终端误读。要单个视频的网址（带 `&list=` 也行，只下这一个），不能是整个播放列表。
 - `--section`：开始-结束时间，可写 `4:13:00`、`13:00` 或 `780`（秒）。多短都行，比如 `4:13:00-4:14:00` 只下 1 分钟。不写就下整条视频。超出视频结尾时，下载前就会告诉你视频有多长。
 
 项目建在用户目录下的 `taneko/projects/game3/`（Windows 是 `C:\Users\你的用户名\taneko\projects\game3\`）。屏幕上会显示完整路径。

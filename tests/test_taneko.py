@@ -217,6 +217,7 @@ class Init(unittest.TestCase):
         d = project.project_dir("ck")
         meta = project.load_meta(d); meta["fetch"] = {"browser": "chrome", "cookies": "c.txt"}
         project.save_meta(d, meta)
+        (d / "c.txt").write_text("", "utf-8")
         a = SimpleNamespace(project="ck", format=None, browser=None, cookies=None)
         self.assertEqual(fetch._Job(a).cookies, ["--cookies", str(d / "c.txt")])
         a.cookies = str(d / "c.txt")                        # 命令行给绝对路径也行
