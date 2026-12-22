@@ -133,7 +133,7 @@ taneko run game3
 建项目时加 `--browser chrome`。写 `--browser none` 表示不读浏览器的登录信息。
 
 **在没有浏览器的服务器上下？**
-YouTube 和 B 站常常拦云服务器的地址，要求登录。在自己电脑的浏览器里导出 cookies.txt（Netscape 格式，用浏览器扩展导出），传到服务器上，在 `meta.json` 的 `"fetch"` 里写 `"cookies": "文件路径"`（相对路径从项目文件夹算），或者给 `fetch` 加 `--cookies 文件路径`。这个文件等于你的登录状态，别发给别人，也别放进 git。
+YouTube 和 B 站常常拦云服务器的地址，要求登录。在自己电脑的浏览器里导出 cookies.txt（Netscape 格式，用浏览器扩展导出），传到服务器上，在 `meta.json` 的 `"fetch"` 里写 `"cookies": "文件路径"`（相对路径从项目文件夹算；Windows 路径里的 `\` 写成 `/`），或者给 `fetch` 加 `--cookies 文件路径`。这个文件等于你的登录状态，别发给别人，也别放进 git。
 
 **下载失败了？**
 看屏幕上“错误：”后面的说明，照着做，再跑一次。还不行就[提一个 issue](https://github.com/coo1white/taneko/issues)，附上屏幕上的输出。

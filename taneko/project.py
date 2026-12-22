@@ -70,7 +70,8 @@ def load_meta(d: Path) -> dict:
     try:
         meta = json.loads(f.read_text("utf-8-sig"))
     except json.JSONDecodeError as e:
-        die("%s 第 %d 行附近写错了，看看是不是多了或少了逗号、引号、括号" % (f, e.lineno))
+        die("%s 第 %d 行附近写错了，%s" % (f, e.lineno, "路径里的 \\ 要写成 / 或者 \\\\" if "escape" in e.msg
+                                         else "看看是不是多了或少了逗号、引号、括号"))
     except (OSError, UnicodeDecodeError) as e:
         die("%s 读不了（要存成 UTF-8 编码）：%s" % (f, e))
     if not isinstance(meta, dict) or any(not isinstance(meta.get(k) or {}, dict) for k in ("section", "fetch")):
