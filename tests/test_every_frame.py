@@ -64,6 +64,31 @@ class EveryFrame(unittest.TestCase):
                 self.assertEqual(rc, 0, out)
                 self.assertEqual(self.missing(self.w.projects / name / (name + ".mkv"), "h.m3u8", 2.1, 12, "v"), [])
 
+    def test_a_segment_the_site_never_had(self):
+        """网站上就缺一片：连着两次缺的一样，就收下，不要永远说没下成功。"""
+        self.encode("h", secs=20, extra=["-bf", "0"])
+        self.w.source, self.w.info = self.w.server.url + "h.m3u8", self.w.fmt("h.m3u8", acodec="aac")
+        (self.w.files / "h_003.ts").unlink()
+        self.w.taneko("init", "p", "https://x.test/v", "--browser", "none", "--section", "2-12")
+        rc, out = self.w.taneko("fetch", "p", "--sections")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("源视频自己有", out)
+
+    def test_wrong_every_time_in_a_different_way(self):
+        """服务器很忙，每次都有别的一小段没给：不能收下，说清楚没下成功。"""
+        self.encode("h", secs=20, extra=["-bf", "0"])
+        self.w.source, self.w.info = self.w.server.url + "h.m3u8", self.w.fmt("h.m3u8", acodec="aac")
+        m3u, seg = [], lambda p: int(p[2:5]) if p.startswith("h_0") else -1
+
+        def fault(p, n):        # 每开一次 ffmpeg 就少前面 1 片或前面 2 片，轮着来
+            m3u.append(1) if p == "h.m3u8" else None
+            return "500" if 0 <= seg(p) <= len(m3u) % 2 and len(m3u) > 1 else None
+        self.w.server.fault = fault
+        self.w.taneko("init", "p", "https://x.test/v", "--browser", "none", "--section", "2-12")
+        rc, out = self.w.taneko("fetch", "p", "--sections")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("服务器没给", out)
+
     def test_site_encoded_the_video_again(self):
         """HLS 下到一半停了，网站又把视频重新转码，分片数和时长都没变：新旧分片不能拼在一起。"""
         self.encode("h", secs=20)
@@ -80,9 +105,11 @@ class EveryFrame(unittest.TestCase):
         """有一片中间缺了几秒，拼好才发现：重跑同一条命令就能补上，不用 --force 全部重下。"""
         self.encode("h", secs=30)
         self.w.source, self.w.info = self.w.server.url + "h.m3u8", self.w.fmt("h.m3u8", acodec="aac")
-        self.w.server.fault = lambda p, n: "cut:300" if p == "h_003.ts" and n == 2 else None
+        seg = self.w.files / "h_003.ts"
+        whole = seg.read_bytes()        # 第 2 次要的时候只给开头一点，也不报错
+        self.w.server.fault = lambda p, n: p == seg.name and seg.write_bytes(whole[:188 * 3] if n == 2 else whole) and None or None
         self.w.taneko("init", "p", "https://x.test/v", "--browser", "none", "--section", "2-22")
-        again = "fetch", "p", "--sections", "--chunk", "10", "--retries", "1"
+        again = "fetch", "p", "--sections", "--chunk", "10"
         rc, out = self.w.taneko(*again)
         self.assertEqual(rc, 1, out)
         self.assertIn("重跑同一条命令", out)
@@ -96,7 +123,7 @@ class EveryFrame(unittest.TestCase):
         plan = [{"a": a, "b": a + 5, "file": d / ("%d.mkv" % a)} for a in (0, 5, 10)]
         for p in plan:
             p["file"].touch()
-        own = sections._own(SimpleNamespace(parts=d, piece=lambda *_: 1), plan, 0.0)
+        own = sections._own(SimpleNamespace(parts=d, piece=lambda *_: (1, "")), plan, 0.0)
         self.assertFalse(own("a", 4.9, 5.5))        # 从前一片的末尾空到后一片的开头：分不出是哪一片缺的
         self.assertEqual([p["file"].exists() for p in plan], [False, False, True])
 
