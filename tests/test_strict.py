@@ -51,7 +51,7 @@ class Strict(Base, unittest.TestCase):
         """下好的文件是连续的，切出来却缺 3 秒：不算源视频自带的。"""
         good, bad = self.src("v.mp4", "-an"), self.src("bad.mp4", "-an", v=PAUSE)
         self.start("--section", "6-24")
-        j = mock.Mock(parts=self.d, out=self.out, a=mock.Mock(keep=True))
+        j = mock.Mock(joins=[], parts=self.d, out=self.out, a=mock.Mock(keep=True))
         call = subprocess.call
         with mock.patch("subprocess.call", lambda c: call([str(bad) if x == str(good) else x for x in c])):
             with self.assertRaisesRegex(core.Fail, "没通过检查"):

@@ -180,7 +180,7 @@ class EveryFrame(unittest.TestCase):
         plan = [{"a": a, "b": a + 5, "file": d / ("%d.mkv" % a)} for a in (0, 5, 10)]
         for p in plan:
             p["file"].touch()
-        own = sections._own(SimpleNamespace(parts=d, piece=lambda *_: (1, "")), plan, 0.0)
+        own = sections._own(SimpleNamespace(parts=d, piece=lambda *_: (1, ""), hls=False, joins=[]), plan, 0.0)
         self.assertFalse(own("a", 4.9, 5.5))        # 从前一片的末尾空到后一片的开头：分不出是哪一片缺的
         self.assertEqual([p["file"].exists() for p in plan], [False, False, True])
 

@@ -75,11 +75,8 @@ def grab(path, t_from: float, count: int):
            "-f", "rawvideo", "-pix_fmt", "gray", "-"]
     r = subprocess.run(cmd, capture_output=True)
     ptss = [float(m.group(1)) for m in re.finditer(r"pts_time:\s*(-?[\d.]+)", r.stderr.decode("utf-8", "replace"))]
-    raw = r.stdout
-    n = min(len(ptss), len(raw) // 64)
-    frames = [(ptss[i], raw[i * 64:(i + 1) * 64]) for i in range(n)]
-    frames = [f for f in frames if f[0] >= t_from - 1e-3]
-    return frames[:count]
+    frames = [(t, r.stdout[i * 64:(i + 1) * 64]) for i, t in enumerate(ptss[:len(r.stdout) // 64])]
+    return [f for f in frames if f[0] >= t_from - 1e-3][:count]
 
 
 def align(seed, chunk0, tail_s=12.0, head_s=45.0):
@@ -212,6 +209,12 @@ def assemble(out, chunks, seed=None, workdir=None, log=print):
     return out
 
 
+def jam(pk) -> str:
+    """时间中途往回走时（例如接上广告），ffmpeg 把那几秒的画面全排在同一毫秒，一闪而过。有就说明在哪里，没有就是 ""。"""
+    return next(("时间不对，%.1f 秒处有很多画面挤在一起，视频在这里可能接过别的内容（例如广告）" % t
+                 for (t, _), (u, _) in zip(pk, pk[5:]) if u - t < 0.002), "")
+
+
 def verify(path, expected_s=None, max_gap=0.1, need_audio=False, need_video=True, own=lambda kind, a, b: False):
     """检查成品：时长；need_audio / need_video 时没有声音 / 画面算失败；画面和声音是否连续（有没有跳帧、断档、没声音的空白）。
     own(种类, 从, 到)：成品的这几秒是空的，源视频在这里是不是也是空的（种类 "v" 画面、"a" 声音）。源视频自带的不算失败。
@@ -239,11 +242,11 @@ def verify(path, expected_s=None, max_gap=0.1, need_audio=False, need_video=True
         (kept if own(g[1], g[2], g[2] + g[0]) else bad[g[1]]).append(g)
     for kind, text in ("v", "视频有 %d 处断档"), ("a", "音频有 %d 处没声音的空白"):
         if bad[kind]:
-            ok = False
-            msg += "；" + text % len(bad[kind]) + "，最大 %.2f 秒（在 %.1f 秒处）" % bad[kind][0][::2]
+            ok, msg = False, msg + "；" + text % len(bad[kind]) + "，最大 %.2f 秒（在 %.1f 秒处）" % bad[kind][0][::2]
+    if jam(pk):
+        ok, msg = False, msg + "；" + jam(pk)
     if kept:
         msg += "；源视频自己有 %d 处停顿或没声音的地方，最长 %.1f 秒（在 %.1f 秒处），不是没下到" % (len(kept), kept[0][0], kept[0][2])
     if expected_s and (not duration_ok(dur, expected_s) or dur > expected_s + 25):
-        ok = False
-        msg += "；与预期 %.0f 秒相差较大" % expected_s
+        ok, msg = False, msg + "；与预期 %.0f 秒相差较大" % expected_s
     return ok, msg

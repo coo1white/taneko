@@ -23,9 +23,8 @@ def _verify_piece(path: Path, a: float, b: float, last: bool):
     if not pk:
         return False, "没有视频包"
     first, end = pk[0][0], pk[-1][0]
-    jam = next((t for (t, _), (u, _) in zip(pk, pk[5:]) if u - t < 0.002), None)
-    if jam is not None:     # ffmpeg 遇到往回走的时间，就全排在同一毫秒
-        return False, "时间不对：%s 有很多画面挤在一起，视频在这里可能插了广告。改 meta.json 里的 \"download\" 避开这里；加了 --sections 的，去掉再试" % s2t(jam)
+    if stitch.jam(pk):
+        return False, stitch.jam(pk) + "。改 meta.json 里的 \"download\" 避开这里"
     if not any(key for t, key in pk if t < first + 1):     # 有的视频里，关键帧后面跟着几帧要先显示的，所以它不一定排第一
         return False, "开头没有关键帧"
     # 关键帧可能隔得很远，所以起点早很多不要紧；中间还有好几个关键帧就不对了。-copyts 没生效时，时间从 0 开始
@@ -44,6 +43,7 @@ def _verify_piece(path: Path, a: float, b: float, last: bool):
     return True, "%.1f 秒 → %.1f 秒%s" % (first, end, "" if ap else "（没有音频）")
 
 
+SPLICED = "视频中途接过别的内容（例如广告），时间接不上。把 meta.json 里的 \"download\" 改成只要它前面或后面的一段。"
 NO_SEED = "重跑时用 fetch 命令加 --no-seed，就不用旧文件，从头下这一段（旧文件会改名留着）。"
 
 
@@ -154,6 +154,9 @@ def _own(j, plan: list, zero: float):
     seen, f = [], j.parts / "gap.mkv"
 
     def own(kind, a, b):
+        j.hls is None and j.look()      # 这次没有下新的片，还没看过播放列表
+        if any(j.joins) and b - a > 1:      # 接过别的内容（例如广告）：是分片里的时间跳了，不是源视频自己停顿
+            return False
         a, b = a + zero, min(a + 20, b) + zero
         if len(seen) < 10 and all(seen):
             f.unlink(missing_ok=True)
@@ -209,7 +212,7 @@ def _finish(j, plan: list, seed: Path, use_seed: bool, expected: float) -> None:
     if not ok:
         gone = sum(not p["file"].exists() for p in plan)
         die("拼接结果没通过检查，已保留在 %s，不会覆盖。%s" % (tmp, "缺内容的 %d 片已删掉，重跑同一条命令会重新下这几片。" % gone if gone else
-                                                                "可以加 --force 重新下载。"))
+                                                                SPLICED if any(j.joins) else "可以加 --force 重新下载。"))
     move(tmp, j.out)
     if not j.a.keep:
         shutil.rmtree(j.parts, ignore_errors=True)

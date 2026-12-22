@@ -118,5 +118,5 @@ def fetch(j) -> None:
     good, msg = stitch.verify(j.out, need_video=False, own=lambda *_: True)    # 缺了片 yt-dlp 会报错，所以还有空档就是源视频自带的
     print("检查结果：" + msg)
     if not good:
-        die("%s 没通过检查：%s。删掉它再重跑 fetch。" % (j.out.name, msg))
+        die("%s 没通过检查：%s。删掉它再重跑 fetch；还是这样，就是网站上的视频自己有问题。" % (j.out.name, msg))
     print("完成：%s" % j.out)

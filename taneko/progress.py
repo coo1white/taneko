@@ -40,9 +40,7 @@ class Bar:
             self.speed = got / (now - self.t0)
         pct = done * 100 // self.total
         step = pct // 10 if pct <= 100 else -1 - done // (100 * 2**20)      # 总量不知道或不对：每 100 MiB 算一步
-        if self.tty and self.shown is not None and now - self.shown < 0.5 and done != self.total:
-            return
-        if not self.tty and step == self.tenth:
+        if self.shown is not None and now - self.shown < 0.5 and done != self.total if self.tty else step == self.tenth:
             return
         self.shown, self.tenth = now, step
         rate = (done - self.done0) / (now - self.t0) if now > self.t0 else 0

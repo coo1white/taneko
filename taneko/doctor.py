@@ -16,8 +16,7 @@ HOW = {
 
 
 def _how(tool: str, platform: str) -> str:
-    win, mac, linux = HOW[tool]
-    return win if platform == "win32" else mac if platform == "darwin" else linux
+    return HOW[tool][{"win32": 0, "darwin": 1}.get(platform, 2)]
 
 
 def _version(cmd: list):

@@ -30,19 +30,20 @@ def opener(headers=None, timeout=60):
     return fetch
 
 
-def playlist(text: str, base: str, a: float = 0.0, b: float = float("inf"), near: float = 0.0, read=None):
+def playlist(text: str, base: str, a: float = 0.0, b: float = float("inf"), near: float = 0.0, read=None, joins=None):
     """解析媒体播放列表，返回 (覆盖 [a, b] 秒的分片用的 init 地址或 None, [(开始秒, 时长秒, 地址)])。
     不支持的抛 NoIndex：直播（没有 ENDLIST）、分片按字节范围存放、覆盖 [a, b] 的分片加密了。
     [a, b] 中途换了 init（编码变了）就停下：ffmpeg 只用第一个，分段下载、整条下载也接不好，后面的画面是坏的。
-    离两头不到 near 秒的不算，少下这一点：画面和声音各是一个列表时，换的地方常差零点几秒。"""
+    离两头不到 near 秒的不算，少下这一点：画面和声音各是一个列表时，换的地方常差零点几秒。中途接过别的内容（例如广告）的那几秒记进 joins。"""
     if "#EXT-X-STREAM-INF" in text:
         raise NoIndex("这是总播放列表，不是某一个格式的")
     if "#EXT-X-ENDLIST" not in text:
         raise NoIndex("播放列表还没结束（可能是直播）")
-    init, key, dur, t, segs, used, why = None, False, None, 0.0, [], [], ""
+    init, key, dur, t, segs, used, why, tag, joins = None, False, None, 0.0, [], [], "", False, [] if joins is None else joins
     for line in (l.strip() for l in text.splitlines()):
         if line.startswith(("#EXT-X-BYTERANGE", "#EXT-X-MAP")) and "BYTERANGE" in line:
             why = "分片按字节范围存放，暂不支持"
+        tag = tag or line == "#EXT-X-DISCONTINUITY"
         if line.startswith("#EXT-X-KEY"):
             key = "METHOD=NONE" not in line
         elif line.startswith("#EXT-X-MAP"):
@@ -67,9 +68,10 @@ def playlist(text: str, base: str, a: float = 0.0, b: float = float("inf"), near
                     at, after = ["%d:%02d" % divmod(s, 60) for s in (int(t + 0.001), math.ceil(t - 0.001))]
                     die("视频在 %s 换了编码（换了清晰度，或者插了广告），跨过这里的一段拼起来，后面的画面是坏的。把 meta.json 里的 \"download\" "
                         "改成到 %s 为止，或从 %s 开始；两边都要，就建两个项目各下一段。" % (at, at, after))
+                joins += [t] * bool(tag and used)
                 used.append(init)
             segs.append((t, dur, urllib.parse.urljoin(base, line)))
-            t, dur = t + dur, None
+            t, dur, tag = t + dur, None, False
     if why:
         raise NoIndex(why)
     if len(segs) < 2:
@@ -77,11 +79,11 @@ def playlist(text: str, base: str, a: float = 0.0, b: float = float("inf"), near
     return (used[0][0] if used and used[0] else None), segs
 
 
-def load(fetch, url: str, a: float, b: float, retries: int = 3, near: float = 0.0):
+def load(fetch, url: str, a: float, b: float, retries: int = 3, near: float = 0.0, joins=None):
     """下载并解析播放列表，见 playlist。"""
     read = lambda u: _retry(lambda *_: fetch(u), 0, 0, retries)  # noqa: E731
     text = read(url).decode("utf-8", "replace")
-    return playlist(text, getattr(fetch, "url", url), a, b, near, read)
+    return playlist(text, getattr(fetch, "url", url), a, b, near, read, joins)
 
 
 def pick(segs: list, a: float, b: float) -> list:
@@ -96,18 +98,19 @@ def _put(path: Path, data: bytes) -> None:
     tmp.replace(path)
 
 
-def download(fetch, url: str, dst: Path, a: float, b: float, log=print, retries: int = 3, out=None) -> float:
+def download(fetch, url: str, dst: Path, a: float, b: float, log=print, retries: int = 3, out=None, joins=None) -> float:
     """把覆盖 [a, b] 的分片下到 dst（init 在最前）。返回第一片在播放列表里的开始时间（秒）。
-    分片先存在 dst.segs/ 里，一片一个文件；dst.json 记着这一段对应的分片，重跑时跳过已下完的。"""
+    joins 见 playlist。分片先存在 dst.segs/ 里，一片一个文件；dst.json 记着这一段对应的分片，重跑时跳过已下完的。"""
     state = dst.with_name(dst.name + ".json")
-    have = ranges.saved(state)
+    have, joins = ranges.saved(state), [] if joins is None else joins
     if dst.exists() and have:
+        joins += have.get("joins", [])
         return have["t0"]
-    init, segs = load(fetch, url, a, b, retries, 0.5)
+    init, segs = load(fetch, url, a, b, retries, 0.5, joins)
     idx = pick(segs, a, b)
     if not idx:
         raise NoIndex("播放列表里没有 %.0f～%.0f 秒" % (a, b))
-    want = {"n": len(segs), "first": idx[0], "last": idx[-1], "t0": segs[idx[0]][0]}
+    want = {"n": len(segs), "first": idx[0], "last": idx[-1], "t0": segs[idx[0]][0], **({"joins": joins} if joins else {})}
     folder = dst.with_name(dst.name + ".segs")
     if have != want and folder.exists():
         shutil.rmtree(folder)       # 播放列表变了，已下的分片对不上；删不掉就停下，新旧分片不能混在一起

@@ -92,6 +92,23 @@ class Broken(unittest.TestCase):
         self.assertEqual((rc, errors), (0, ""), out)
         self.assertIn("没法查", out)
 
+    def test_clock_jumps_halfway(self):
+        """接上别的内容（广告）后，分片里的时间往前跳了 4 秒，或往回跳了 4 秒：前一种画面停住 4 秒、结尾少 4 秒，
+        后一种 4 秒的画面挤在同一瞬间。这不是源视频自己的停顿，不能说通过。"""
+        for kind, skip, opts, why in (("fmp4", 10, (), "断档"), ("fmp4", 6, (), "挤在一起"), ("mpegts", 10, (), "断档"), ("mpegts", 10, ("--sections",), "断档"),
+                                      ("加密", 10, (), "断档")):       # 加密的会改用分段下载
+            (self.w.files / "k").write_bytes(b"0123456789abcdef")
+            info = self.w.dir / "info"
+            info.write_text("k\n%s\n%s\n" % (self.w.files / "k", "0" * 32), "utf-8")
+            lock = ["-hls_key_info_file", str(info)] if kind == "加密" else []
+            a = self.encode("x", kind="fmp4" if kind == "fmp4" else "mpegts", extra=["-pix_fmt", "yuv420p"] + lock).split("#EXTINF")
+            self.write("#EXTINF".join(a[:9]) + "#EXT-X-DISCONTINUITY\n#EXTINF" + "#EXTINF".join(a[skip + 1:]))
+            rc, out, _ = self.fetch("4-24", *opts)
+            self.assertEqual(rc, 1, out)
+            self.assertIn(why, out)
+            self.assertIn("接过别的内容", out)
+            (self.w.projects / "p").rename(self.w.projects / ("p" + kind + str(skip) + "".join(opts)))
+
     def test_clock_starts_again_halfway(self):
         """中间插了一段时间从 0 算的（广告）：分段下载会把它的几十帧挤在同一瞬间。"""
         a, b = self.encode("x"), self.encode("y", secs=4)

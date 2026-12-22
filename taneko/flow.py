@@ -61,8 +61,7 @@ def status(name=None, as_json=False) -> None:
         rows.append({"project": d.name, "dir": str(d), "next": nxt, **bad,
                      "steps": [{"name": s, "label": STAGES[s].label, "state": st} for s, st in snap]})
     if as_json:
-        print(json.dumps({"projects": rows}, ensure_ascii=False, indent=2))
-        return
+        return print(json.dumps({"projects": rows}, ensure_ascii=False, indent=2))
     if not rows:
         print("还没有项目（在 %s 下）。新建一个：%s init 名字 视频地址" % (project.PROJECTS, core.COMMAND))
     for r in rows:

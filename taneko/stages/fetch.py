@@ -56,9 +56,8 @@ def _save(d: Path, want: dict, ok: bool, mode: str = "w", fmt=None) -> None:
 
 def done(d: Path, meta: dict) -> bool:
     v, exp, r = video_path(d, meta), expected_duration(meta), _record(d)
-    if not v.exists() or (r and (r.get("want") != _want(meta) or not r.get("finished"))):   # 改了网址或范围；没下完或没通过检查
-        return False
-    if exp is not None and (d / "_parts").exists() and not r:
+    if not v.exists() or (r.get("want") != _want(meta) or not r.get("finished") if r else      # 改了网址或范围；没下完或没通过检查
+                          exp is not None and (d / "_parts").exists()):
         return False
     _need_tools()
     ok = whole.ok(v, r) if exp is None else stitch.duration_ok(stitch.video_duration(v), exp)
@@ -66,9 +65,6 @@ def done(d: Path, meta: dict) -> bool:
         with contextlib.suppress(OSError):
             _save(d, _want(meta), True, "x")      # x：别的 taneko 刚写了记录就不动它
     return ok
-
-
-CONNECTIONS_HELP = "一个文件同时开几条连接（默认 1，或 meta.json 的 fetch.connections）；建议 4，开太多容易被限速或 403"
 
 
 def connection_args(cli, meta) -> list:
@@ -121,21 +117,20 @@ class _Job:
             cfile.is_file() or die("找不到 cookies 文件 %s" % cfile)     # yt-dlp 不会报错，只会当成没登录
             self.cookies = ["--cookies", str(cfile)]
         self.conn = connection_args(getattr(a, "connections", None), fcfg.get("connections", 1))
-        self.hls, self.fs = None, []    # 选中的格式里有没有 HLS（None：还没问过 yt-dlp），和这些格式
+        # 选中的格式里有没有 HLS（None：还没问过 yt-dlp）；这些格式；每个 HLS 在哪几秒接过别的内容（见 hls.playlist）
+        self.hls, self.fs, self.joins = None, [], [[]]
 
     def look(self) -> None:
         """分段下载之前要知道是不是 HLS；中途换了编码的，hls.playlist 会停下。"""
         if self.hls is None:
             with contextlib.suppress(ranges.NoIndex):
                 _formats(self)
-        for f in self.fs:
-            if "m3u8" in str(f.get("protocol")) and f.get("url"):
-                try:
-                    hls.load(hls.opener(f.get("http_headers")), f["url"], *self.want["range"])
-                except ranges.NoIndex:
-                    pass
-                except OSError as e:
-                    print("读不到播放列表（%s），没法查视频中途有没有换编码：下完看一下画面对不对" % e)
+        for f in [f for f in self.fs if "m3u8" in str(f.get("protocol")) and f.get("url")]:
+            try:
+                with contextlib.suppress(ranges.NoIndex):
+                    hls.load(hls.opener(f.get("http_headers")), f["url"], *self.want["range"], joins=self.joins[0])
+            except OSError as e:
+                print("读不到播放列表（%s），没法查视频中途有没有换编码：下完看一下画面对不对" % e)
 
     def piece(self, path: Path, ta: float, tb: float) -> tuple:
         """截一片，返回 (退出码, 缺了什么)。有一小段没下到，或断在半路时，ffmpeg 照样说成功，只在提示里说一声。"""
@@ -219,18 +214,17 @@ def _ranges_once(j: _Job, w0: float, w1: float) -> None:
     a = w0      # 视频从 w0 之前的关键帧开始；音频也从那里下，开头才不会没声音
     for f in fs:
         fid = re.sub(r"[^\w.+-]", "_", str(f["format_id"]))      # 要当文件名用，Windows 不许有 : | ? 等
+        dst = j.parts / ("%s_%s_%d-%d.%s" % ("h" if "m3u8" in f["protocol"] else "r", fid, w0, w1, f["ext"]))
+        files.append((dst, f.get("vcodec") not in (None, "none")))
         if "m3u8" in f["protocol"]:
-            dst = j.parts / ("h_%s_%d-%d.%s" % (fid, w0, w1, f["ext"]))
-            files.append((dst, f.get("vcodec") not in (None, "none")))
             j.parts.mkdir(exist_ok=True)
             print("按播放列表下载格式 %s" % f["format_id"], flush=True)
-            t0 = hls.download(hls.opener(f.get("http_headers")), f["url"], dst, a, w1, log=lambda m: print(m, flush=True))
+            j.joins.append([])
+            t0 = hls.download(hls.opener(f.get("http_headers")), f["url"], dst, a, w1, log=lambda m: print(m, flush=True), joins=j.joins[-1])
             if shift is None:       # 分片里的时间戳可能不从 0 算：用第一个 HLS 格式（有视频时是视频）的第一片对齐播放列表的时间
                 pk = stitch.video_packets(dst) or stitch.audio_packets(dst)
                 shift, a = (pk[0][0] - t0 if pk else 0.0), min(a, t0)
             continue
-        dst = j.parts / ("r_%s_%d-%d.%s" % (fid, w0, w1, f["ext"]))
-        files.append((dst, f.get("vcodec") not in (None, "none")))
         get = ranges.getter(f["url"], f.get("http_headers"))    # 视频已下完也要读索引：声音要从它的关键帧开始下
         init, frags = ranges.index(f["ext"], get)
         size = get.total or f.get("filesize")   # 以服务器报的为准：yt-dlp 说的可能没有，也可能不对
@@ -294,14 +288,14 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
     src = {"v": [t - off(vids[0]) for t, _ in pk], "a": [t - off(p) for p in (auds or vids)[:1] for t, _ in stitch.audio_packets(p)]}
     head = (stitch.video_packets(tmp) or stitch.audio_packets(tmp) or [(0, 0)])[0][0] + cut
     k0 = min([t - off(vids[0]) for t, key in pk if key] or [k0], key=lambda t: abs(t - head))     # 实际从哪个关键帧开始：可能比要的早一两个
-    own = lambda kind, a, b: not any(a + 0.03 < t - k0 < b - 0.03 for t in src[kind])  # noqa: E731    下好的文件里这几秒也是空的
+    own = lambda kind, a, b: not (any(j.joins) and b - a > 1) and not any(a + 0.03 < t - k0 < b - 0.03 for t in src[kind])  # noqa: E731    下好的文件里这几秒也是空的
     ok, msg = stitch.verify(tmp, expected_s=w1 - min(k0, w0), need_audio=bool(auds), need_video=any(v for _, v in files), own=own)
     print("检查结果：" + msg)
     end = max(src["v"][-1:] + src["a"][-1:])        # 下到的内容在哪一秒结束；画面停住不动时看声音
     if not ok or end < w1 - stitch.slack(w1 - w0):
         bad = j.parts / "_bad.mkv"
         move(tmp, bad)      # 换个名字：重跑 --force 时靠它知道下好的文件是坏的，要重新下
-        die("结果没通过检查，已保留在 %s，不会覆盖。%s" % (bad, "可以加 --force 重新下载，或加 --sections 改用分段下载。" if end >= w1 - stitch.slack(w1 - w0) else
+        die("结果没通过检查，已保留在 %s，不会覆盖。%s" % (bad, sections.SPLICED if any(j.joins) else "可以加 --force 重新下载，或加 --sections 改用分段下载。" if end >= w1 - stitch.slack(w1 - w0) else
             "下到的画面在 %s 就结束了，视频可能只到这里：是的话，改 meta.json 里的 \"download\" 再重跑；不是，就加 --force 重新下载。" % sections.s2t(end)))
     if j.out.exists() and not j.a.force:
         sections.keep_old(j.out, j.out)
@@ -372,7 +366,7 @@ def args(p) -> None:
     p.add_argument("--cookies", default=None, help="cookies.txt 文件（没有浏览器时用）")
     p.add_argument("--chunk", type=count, default=600, help="分段下载时每片多少秒（默认 600）")
     p.add_argument("--jobs", type=count, default=1, help="分段下载时同时下几片（默认 1）")
-    p.add_argument("--connections", type=count, default=None, help=CONNECTIONS_HELP)
+    p.add_argument("--connections", type=count, default=None, help="一个文件同时开几条连接（默认 1，或 meta.json 的 fetch.connections）；建议 4，开太多容易被限速或 403")
     p.add_argument("--retries", type=count, default=3, help="分段下载时一片最多试几次（默认 3）")
     p.add_argument("--force", action="store_true", help="重新下载，下好前原来的视频先留着")
     p.add_argument("--no-seed", action="store_true", help="不接着用以前没下完的文件，从头下")
