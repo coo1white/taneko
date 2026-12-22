@@ -694,7 +694,7 @@ class Progress(unittest.TestCase):
         self.assertIn("40%", first)
 
     def test_whole_video_adds_video_and_audio(self):
-        lines = ["SIZES [100, 50] 150", "GOT 0 399", "GOT 100 399", "[Merger] Merging formats", "GOT 25 251", "GOT 50 251"]
+        lines = ["SIZES 150", "GOT 0 399", "GOT 100 399", "[Merger] Merging formats", "GOT 25 251", "GOT 50 251"]
         with redirect_stdout(self.Out(False)) as out:
             progress.from_ytdlp(lines)
         text = out.getvalue()

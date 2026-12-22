@@ -63,7 +63,7 @@ if "--download-sections" in a:                   # 截一片：和真的一样�
     maps = ["-map", "0", "-map", "1:a"] if plan.get("audio") else []
     sys.exit(subprocess.call(["ffmpeg", "-v", "error", "-y", "-nostdin"] + ins + maps + ["-c", "copy", str(out)]))
 src = pathlib.Path(plan["source"]); n = src.stat().st_size     # 整条
-print("SIZES NA %d" % n, flush=True)
+print("SIZES %d" % n, flush=True)
 print("GOT %d x" % n, flush=True)
 sys.exit(subprocess.call(["ffmpeg", "-v", "error", "-y", "-nostdin", "-i", str(src), "-c", "copy", str(out)]))
 '''

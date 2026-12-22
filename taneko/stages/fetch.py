@@ -159,7 +159,7 @@ def _fetch_whole(j: _Job) -> None:
     print("正在取视频地址（有时要等十几秒）……", flush=True)
     p = subprocess.Popen(j.ytdlp + ["--progress", "--newline"] + j.cookies + j.conn + [
         "-f", j.fmt, "--merge-output-format", "mkv", "--remux-video", "mkv", "--no-simulate", "--abort-on-unavailable-fragments",
-        "-O", "before_dl:SIZES %(requested_formats.:.filesize)j %(filesize,filesize_approx)j",
+        "-O", "before_dl:SIZES %(filesize,filesize_approx)d",
         "--progress-template", "download:GOT %(progress.downloaded_bytes)s %(info.format_id)s",
         "-P", str(j.d), "-o", j.name.replace("%", "%%") + ".%(ext)s", j.url], stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     rc = progress.from_ytdlp(p.stdout)
