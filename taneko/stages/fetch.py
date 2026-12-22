@@ -176,7 +176,7 @@ def _formats(j: _Job) -> list:
     fs = info.get("requested_formats") or [info]
     j.hls = any("m3u8" in str(f.get("protocol")) for f in fs)
     for f in fs:
-        if f.get("protocol") not in ("https", "m3u8_native", "m3u8") or not f.get("url"):
+        if f.get("protocol") not in ("https", "http", "m3u8_native", "m3u8") or not f.get("url"):
             raise ranges.NoIndex("格式 %s 不是能按字节读的单个文件，也不是 HLS 播放列表" % f.get("format_id"))
     return fs
 
@@ -208,7 +208,7 @@ def _ranges_once(j: _Job, w0: float, w1: float) -> None:
     a = w0      # 视频从 w0 之前的关键帧开始；音频也从那里下，开头才不会没声音
     for f in fs:
         fid = re.sub(r"[^\w.+-]", "_", str(f["format_id"]))      # 要当文件名用，Windows 不许有 : | ? 等
-        if f["protocol"] != "https":
+        if "m3u8" in f["protocol"]:
             dst = j.parts / ("h_%s_%d-%d.%s" % (fid, w0, w1, f["ext"]))
             files.append((dst, f.get("vcodec") not in (None, "none")))
             j.parts.mkdir(exist_ok=True)
