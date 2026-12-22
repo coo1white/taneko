@@ -92,6 +92,17 @@ class Broken(Base, unittest.TestCase):
         self.redo()
         self.assertEqual((self.d / "_old1" / "p.mkv").stat().st_size, size)
 
+    def test_stopped_while_changing_container(self):
+        """Ctrl+C 停在 yt-dlp 换封装时：ffmpeg 会把半个 mkv 收尾写好，能读出时长，但原文件还在旁边。"""
+        self.init()
+        self.w.extra = {"rc": 1}
+        self.assertEqual(self.w.taneko("run", "p")[0], 1)
+        self.w.extra = {}
+        shutil.copy(self.w.source, self.d / "p.mp4")
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-t", "8", "-i", str(self.w.source), "-c", "copy", str(self.out)], check=True)
+        self.redo()
+        self.assertGreater(stitch.video_duration(self.out), 15)
+
     def test_own_whole_file_still_counts(self):
         self.init()
         subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(self.w.source), "-c", "copy", str(self.out)], check=True)
@@ -128,7 +139,7 @@ class Changed(Base, unittest.TestCase):
         self.ok("run", "p")
         old = self.out.read_bytes()
         self.edit(section={"download": "24-34"})
-        self.w.extra = {"rc": 1}
+        self.w.info, self.w.source = self.w.fmt("v.mp4", protocol="http_dash_segments"), "没有这个文件"    # 新的那段没下成
         self.assertEqual(self.w.taneko("fetch", "p")[0], 1)
         for f in (self.d / "_old1").iterdir():
             f.replace(self.d / f.name)
@@ -179,6 +190,16 @@ class Changed(Base, unittest.TestCase):
         subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-t", "40", "-i", str(self.w.source), "-c", "copy", str(self.out)], check=True)
         self.w.info = self.w.fmt("v.mp4", protocol="http_dash_segments")
         self.assertIn("作为种子接着用", self.w.taneko("run", "p")[1])
+
+
+class Force(Base, unittest.TestCase):
+    def test_force_whole_downloads_again(self):
+        """yt-dlp 看到成品就说“已经下过”，所以 --force 要先把成品移开。"""
+        self.init()
+        self.ok("run", "p")
+        self.ok("fetch", "p", "--force")
+        self.assertTrue((self.d / "_old1" / "p.mkv").exists())
+        self.assertTrue(self.out.exists())
 
 
 class BadMeta(Base, unittest.TestCase):

@@ -25,11 +25,8 @@ from ..project import load_meta, project_dir, video_path
 
 def expected_duration(meta: dict):
     """meta.section.download 形如 "4:13:00-5:08:00"；没有则返回 None（整条视频，不比时长）。"""
-    dl = (meta.get("section", {}) or {}).get("download")
-    if not dl:
-        return None
-    a, b = span(dl)
-    return b - a
+    r = _want(meta)["range"]
+    return r and r[1] - r[0]
 
 
 def _need_tools() -> None:
@@ -46,20 +43,26 @@ def _want(meta: dict) -> dict:
 def _record(d: Path) -> dict:
     """_fetch.json：文件夹里的成品和半成品是为哪个网址、哪一段下的，下完没有。旧版本的项目没有它，返回 {}。"""
     try:
-        r = json.loads((d / "_fetch.json").read_text("utf-8"))
-        return r if isinstance(r, dict) and "want" in r else {}
-    except (OSError, ValueError):
+        return dict(json.loads((d / "_fetch.json").read_text("utf-8")))
+    except (OSError, ValueError, TypeError):
         return {}
+
+
+def _whole_ok(v: Path, r: dict) -> bool:
+    """整条不比时长，只看：能读出时长（被强行停掉的半个 mkv 读不出）；上次没下完时，旁边没有 yt-dlp 换封装用的原文件
+    （换到一半按 Ctrl+C，ffmpeg 会把半个 mkv 收尾写好，光看它看不出来）。"""
+    left = r.get("finished") is False and any(v.with_suffix(e).exists() for e in (".mp4", ".webm", ".flv", ".mov", ".ts"))
+    return bool(stitch.video_duration(v)) and not left
 
 
 def done(d: Path, meta: dict) -> bool:
     v, exp, r = video_path(d, meta), expected_duration(meta), _record(d)
-    if not v.exists() or (r and r["want"] != _want(meta)):     # 下完后改了网址或范围
+    if not v.exists() or (r and r.get("want") != _want(meta)):     # 下完后改了网址或范围
         return False
     if exp is not None and (d / "_parts").exists() and not r.get("finished"):   # --keep 下完后 _parts 也在
         return False
     _need_tools()
-    return stitch.duration_ok(stitch.video_duration(v), exp or 0)   # 整条只看能不能读出时长：没写完的 mkv 读不出
+    return _whole_ok(v, r) if exp is None else stitch.duration_ok(stitch.video_duration(v), exp)
 
 
 CONNECTIONS_HELP = "一个文件同时开几条连接（默认 1，或 meta.json 的 fetch.connections）；建议 4，开太多容易被限速或 403"
@@ -119,8 +122,6 @@ def _set_aside(j: _Job, files: list, why: str) -> None:
 
 def _fetch_whole(j: _Job) -> None:
     """整条视频：yt-dlp 直接下，断了重跑会从 .part 接着下；下完检查视频和音频。"""
-    if j.out.exists() and not stitch.video_duration(j.out):     # 留着的话，yt-dlp 会说已经下过
-        _set_aside(j, [j.out], "%s 没写完或打不开" % j.out.name)
     print("下载整条视频，格式 %s（断了重跑同一条命令，会接着下）" % j.fmt, flush=True)
     print("正在取视频地址（有时要等十几秒）……", flush=True)
     p = subprocess.Popen(j.ytdlp + ["-q", "--no-warnings", "--progress", "--newline"] + j.cookies + j.conn + [
@@ -259,11 +260,14 @@ def cmd_fetch(a) -> None:
     j = _Job(a)
     r, rec = _record(j.d), j.d / "_fetch.json"
     save = lambda ok: rec.write_text(json.dumps({"want": j.want, "finished": ok}), "utf-8")  # noqa: E731
-    if r and r["want"] != j.want:       # 旧成品、半成品都不能接着用（yt-dlp 只按文件名续传，会把两个视频接在一起）
+    again = a.force and j.want["range"] is None and j.out.exists()
+    if again or (r and r.get("want") != j.want):    # 旧的都不能接着用（yt-dlp 只按文件名续传，会把两个视频接在一起）
         old = [f for f in j.d.glob(glob.escape(j.name) + ".*") if f.suffix not in (".json", ".txt")]
-        old += [j.parts] if j.parts.exists() else []
-        if old:
-            _set_aside(j, old + [rec], "网址或范围改过了，以前下的是另一段")
+        old += [p for p in (j.parts, rec) if p.exists()]
+        if old != [rec]:
+            _set_aside(j, old, "重新下载" if again else "网址或范围改过了，以前下的是另一段")
+    elif j.want["range"] is None and j.out.exists() and not _whole_ok(j.out, r):    # 留着的话，yt-dlp 会说已经下过
+        _set_aside(j, [j.out], "%s 没写完或打不开" % j.out.name)
     if a.force or r.get("want") != j.want:
         save(False)
     _fetch(j, a)
