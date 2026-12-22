@@ -61,7 +61,8 @@ def playlist(text: str, base: str, a: float = 0.0, b: float = float("inf"), near
                 raise NoIndex("播放列表没写清每一片的时长")
             if t + dur > a + 0.001 and t < b - 0.001:       # 只管要下的分片。每片的时长加起来有一点误差
                 why = "分片加密了" if key else why
-                if read and used and init and used[-1] and init[0] != used[-1][0] and read(init[0]) == read(used[-1][0]):
+                if (read and used and init and used[-1] and init[0] != used[-1][0] and "BYTERANGE" not in init[1] + used[-1][1]
+                        and read(init[0]) == read(used[-1][0])):
                     init = used[-1]     # 只换了地址，内容一样：没有换编码
                 if used and init != used[-1] and b - t < near:
                     break

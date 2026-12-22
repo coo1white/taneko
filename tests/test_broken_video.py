@@ -51,6 +51,12 @@ class Broken(unittest.TestCase):
         rc, out, errors = self.fetch("4-26")
         self.assertEqual((rc, errors), (0, ""), out)
 
+    def test_header_inside_the_video_file_is_not_read(self):
+        """文件头是大文件里的一小段（BYTERANGE）时，不能为了比一比，把两个几 GB 的文件整个读进内存。"""
+        part = '#EXT-X-MAP:URI="%s.mp4",BYTERANGE="9@0"\n#EXTINF:10,\n%s\n'
+        with self.assertRaisesRegex(core.Fail, "0:10 换了编码"):
+            hls.playlist(part % ("a", 1) + part % ("b", 2) + "#EXT-X-ENDLIST\n", "", 0, 20, 0.5, lambda u: self.fail("读了 " + u))
+
     def test_parts_on_either_side_work(self):
         self.switched()
         for section in ("4-16", "16-28"):       # 照提示的做法，两边各下一段
