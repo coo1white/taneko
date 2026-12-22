@@ -2,8 +2,10 @@
 """taneko 最底层：路径、退出码、错误、阶段的约定、外部工具。只用标准库，不引用 taneko 的其他模块。"""
 from __future__ import annotations
 
+import argparse
 import contextlib
 import os
+import re
 import shutil
 import sys
 from dataclasses import dataclass
@@ -65,15 +67,28 @@ def lock(d: Path):
         yield
 
 
+TIME = r"\s*((?:\d+:){0,2}\d+(?:\.\d+)?)\s*"
+
+
 def span(text: str) -> tuple:
-    """"4:13:00-5:08:00" → (开始秒, 结束秒)。每个时间可写 时:分:秒、分:秒 或 秒。"""
-    try:
-        a, b = [sum(float(v) * 60 ** i for i, v in enumerate(reversed(t.strip().split(":")))) for t in str(text).split("-")]
-    except ValueError:
+    """"4:13:00-5:08:00" → (开始秒, 结束秒)。每个时间可写 时:分:秒、分:秒 或 秒；中文冒号、波浪线、破折号也认。"""
+    m = re.fullmatch(TIME + "-+" + TIME, re.sub("[～〜~—–－−至到]", "-", str(text).replace("：", ":")))
+    if not m:
         die("时间范围 %s 看不懂。写成 开始-结束，例如 4:13:00-5:08:00、13:00-14:30 或 780-870" % text)
+    times = [[float(v) for v in t.split(":")] for t in m.groups()]
+    if any(v >= 60 for t in times for v in t[1:]):
+        die("时间范围 %s 里，冒号后面的分和秒要小于 60" % text)
+    a, b = [sum(v * 60 ** i for i, v in enumerate(reversed(t))) for t in times]
     if b <= a:
         die("时间范围 %s 的结束时间要晚于开始时间" % text)
     return a, b
+
+
+def count(text: str) -> int:
+    """命令行里的个数（argparse 的 type）。"""
+    if not text.strip().isdecimal() or int(text) < 1:
+        raise argparse.ArgumentTypeError("要写不小于 1 的整数，现在是 %s" % text)
+    return int(text)
 
 
 @dataclass(frozen=True)

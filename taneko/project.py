@@ -28,6 +28,8 @@ def _find(pattern: str) -> list:
 
 def project_dir(ref: str) -> Path:
     """ref 是路径（含 / 或 \\，或 .）就直接用；否则按名字在 projects/ 下找。"""
+    if not ref.strip():
+        die("项目名是空的。taneko status 会列出所有项目")
     if ref in (".", "..") or "/" in ref or "\\" in ref:
         d = Path(ref).resolve()
         if not (d / "meta.json").exists():

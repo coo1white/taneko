@@ -80,8 +80,8 @@ class Chunk(Case, unittest.TestCase):
             r = subprocess.run([sys.executable, str(fakes.REPO / "taneko.py"), "fetch", "p", "--sections", "--chunk", n], env=self.w.env,
                                timeout=30, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
                                preexec_fn=limit)
-            self.assertIn("错误：--chunk", r.stdout[-500:])
-            self.assertEqual(r.returncode, 1)
+            self.assertIn("--chunk", r.stdout[-500:])
+            self.assertEqual(r.returncode, 2)       # 命令行写错了
 
     def test_plan_reaches_the_end(self):
         """不管范围多长，片都要从头接到尾：最后剩不到 3 秒时并进前一片，不能丢掉。"""

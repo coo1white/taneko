@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 from .. import hls, progress, ranges, sections, stitch
-from ..core import Stage, die, lock, move, span, tool_cmd
+from ..core import Stage, count, die, lock, move, span, tool_cmd
 from ..project import load_meta, project_dir, video_path
 
 
@@ -377,9 +377,9 @@ def _fetch(j: _Job, a) -> None:
 def args(p) -> None:
     p.add_argument("--format", default=None); p.add_argument("--browser", default=None)
     p.add_argument("--cookies", default=None, help="cookies.txt 文件（没有浏览器时用）")
-    p.add_argument("--chunk", type=int, default=600, help="每片秒数"); p.add_argument("--jobs", type=int, default=1)
-    p.add_argument("--connections", type=int, default=None, help=CONNECTIONS_HELP)
-    p.add_argument("--retries", type=int, default=3); p.add_argument("--force", action="store_true")
+    p.add_argument("--chunk", type=count, default=600, help="每片秒数"); p.add_argument("--jobs", type=count, default=1)
+    p.add_argument("--connections", type=count, default=None, help=CONNECTIONS_HELP)
+    p.add_argument("--retries", type=count, default=3); p.add_argument("--force", action="store_true")
     p.add_argument("--no-seed", action="store_true"); p.add_argument("--keep", action="store_true")
     p.add_argument("--sections", action="store_true", help="不按索引下载，直接用分段下载")
 

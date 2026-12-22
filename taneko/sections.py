@@ -175,8 +175,6 @@ def _finish(j, plan: list, seed: Path, use_seed: bool, expected: float) -> None:
 
 def fetch(j, w0: float, w1: float) -> None:
     a = j.a
-    if a.chunk < 1:
-        die("--chunk 要是不小于 1 的整数，现在是 %s" % a.chunk)
     print("下载范围 %s → %s（约 %.1f 分钟），格式 %s，每片 %d 秒" % (s2t(w0), s2t(w1), (w1 - w0) / 60, j.fmt, a.chunk))
     j.parts.mkdir(exist_ok=True)
     seed = j.parts / "seed.mkv"
