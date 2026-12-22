@@ -306,6 +306,8 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
         end = pk[-1][0] - off(vids[0])
         die("结果没通过检查，已保留在 %s，不会覆盖。%s" % (tmp, "可以加 --sections 改用分段下载。" if end > w1 - stitch.tolerance(w1 - w0) else
             "下到的画面在 %s 就结束了，视频可能只到这里：是的话，改 meta.json 里的 \"download\" 再重跑。" % sections.s2t(end)))
+    if j.out.exists() and not j.a.force:
+        sections.keep_old(j.out, j.out)
     move(tmp, j.out)
     if not j.a.keep:
         shutil.rmtree(j.parts, ignore_errors=True)

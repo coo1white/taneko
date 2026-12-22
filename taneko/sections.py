@@ -42,6 +42,15 @@ def _verify_piece(path: Path, a: float, b: float, last: bool):
 NO_SEED = "重跑时用 fetch 命令加 --no-seed，就不用旧文件，从头下这一段（旧文件会改名留着）。"
 
 
+def keep_old(old: Path, out: Path) -> None:
+    """这次没用上的旧半截文件改名留着，不删。"""
+    bak = out.with_name(out.name + ".old")
+    while bak.exists():
+        bak = bak.with_name(bak.name + ".old")
+    move(old, bak)
+    print("这次没用旧的半截文件，改名为 %s 留着，不要了可以自己删" % bak.name)
+
+
 def _plan(j, w0: float, w1: float, seed: Path):
     """已有的成品或半截文件，以及分片计划。返回 (plan, use_seed)；成品已完整时返回 (None, False)。"""
     expected = w1 - w0
@@ -55,11 +64,7 @@ def _plan(j, w0: float, w1: float, seed: Path):
     seed_dur = pk[-1][0] - pk[0][0] if pk else 0
     use_seed = seed_dur > 30
     if old and not use_seed:    # 可能是用户自己放进来的，不能删；后缀不是 .mkv，不会被当成成品
-        bak = j.out.with_name(j.out.name + ".old")
-        while bak.exists():
-            bak = bak.with_name(bak.name + ".old")
-        move(old, bak)
-        print("这次不用旧的半截文件（太短，或加了 --no-seed、--force），改名为 %s 留着，不要了可以自己删" % bak.name)
+        keep_old(old, j.out)
     elif old == j.out:
         move(old, seed)
         print("发现半截文件 %s（%.1f 分钟），作为种子接着用" % (j.out.name, seed_dur / 60))
