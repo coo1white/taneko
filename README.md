@@ -139,7 +139,7 @@ taneko run game3
 改 `meta.json` 里 `"fetch"` 的 `"format"`，再跑 `run`：以前下的一半接不上，会移到 `_old1`，从头下新的画质。已经下完的不会自动换，用 `taneko fetch game3 --force` 重新下。
 
 **不用 Firefox？**
-建项目时加 `--browser chrome`。写 `--browser none` 表示不读浏览器的登录信息。
+建项目时加 `--browser chrome`。写 `--browser none` 表示不读浏览器的登录信息。Windows 上 Chrome 的登录信息常常读不出来（会报 Failed to decrypt with DPAPI，是 yt-dlp 的已知问题），这时改用 Firefox，或用下一条说的 cookies.txt。
 
 **在没有浏览器的服务器上下？**
 YouTube 和 B 站常常拦云服务器的地址，要求登录。在自己电脑的浏览器里导出 cookies.txt（Netscape 格式，用浏览器扩展导出），传到服务器上，在 `meta.json` 的 `"fetch"` 里写 `"cookies": "文件路径"`（相对路径从项目文件夹算；Windows 路径里的 `\` 写成 `/`），或者给 `fetch` 加 `--cookies 文件路径`。这个文件等于你的登录状态，别发给别人，也别放进 git。
@@ -224,7 +224,7 @@ YouTube 偶尔会对新地址返回 403，Taneko 会等几秒再试，再不行�
 <summary><b>配置和目录</b></summary>
 
 - 从源码运行时，项目默认在代码文件夹旁边的 `projects/`。用 pip 安装后，默认在用户目录下的 `taneko/projects/`（Windows 是 `C:\Users\你的用户名\taneko\projects`）。`doctor` 会显示实际位置。
-- 项目文件夹里，除了 `meta.json` 和视频，还有几个 Taneko 自己记事用的文件，名字以 `_` 开头，不用管：`_fetch.json` 记着下的是哪一段，`_lock` 防止同一个项目同时下两遍，`_parts` 放没下完的部分（下完自动删）。`_old1`、`_old2` 和 `.mkv.old` 是换下来的旧文件，不要了可以自己删。
+- 项目文件夹里，除了 `meta.json` 和视频，还有几个 Taneko 自己记事用的文件，名字以 `_` 开头，不用管：`_fetch.json` 记着下的是哪一段，`_lock` 防止同一个项目同时下两遍，`_parts` 放没下完的部分（下完自动删；下整条视频时是名字里带 `.taneko-` 的文件）。`_old1`、`_old2` 和 `.mkv.old` 是换下来的旧文件，不要了可以自己删。
 - 用环境变量改位置：`TANEKO_ROOT`、`TANEKO_PROJECTS`（可以写 `~` 和相对路径）。
 
 </details>
