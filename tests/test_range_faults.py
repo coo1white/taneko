@@ -298,7 +298,7 @@ class EndToEnd(unittest.TestCase):
             w.server.fault, v = None, w.server.count["v.mp4"]
             rc, out = w.taneko("fetch", "p", "--force")
             self.assertEqual(rc, 0, out)
-            self.assertEqual(w.server.count["v.mp4"], v, "画面已经重下好了，不该再下一遍")
+            self.assertEqual(w.server.count["v.mp4"], v + 1, "画面已经重下好了，只再读一次索引，不该再下一遍")
 
 
 if __name__ == "__main__":

@@ -241,14 +241,14 @@ def _ranges_once(j: _Job, w0: float, w1: float) -> None:
             continue
         dst = j.parts / ("r_%s_%d-%d.%s" % (fid, w0, w1, f["ext"]))
         files.append((dst, f.get("vcodec") not in (None, "none")))
+        get = ranges.getter(f["url"], f.get("http_headers"))    # 视频已下完也要读索引：声音要从它的关键帧开始下
+        init, frags = ranges.index(f["ext"], get)
+        size = get.total or f.get("filesize")   # 以服务器报的为准：yt-dlp 说的可能没有，也可能不对
+        if not size:
+            raise ranges.NoIndex("不知道格式 %s 的文件大小" % f.get("format_id"))
+        t0, lo, hi = ranges.pick(frags, size, a, w1)
+        a = min(a, t0) if files[-1][1] else a
         if not dst.exists():
-            get = ranges.getter(f["url"], f.get("http_headers"))
-            init, frags = ranges.index(f["ext"], get)
-            size = get.total or f.get("filesize")   # 以服务器报的为准：yt-dlp 说的可能没有，也可能不对
-            if not size:
-                raise ranges.NoIndex("不知道格式 %s 的文件大小" % f.get("format_id"))
-            t0, lo, hi = ranges.pick(frags, size, a, w1)
-            a = min(a, t0) if files[-1][1] else a
             todo.append((f, get, dst, init, size, lo, hi))
     j.parts.mkdir(exist_ok=True)
     for f, get, dst, init, size, lo, hi in todo:
