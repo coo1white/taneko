@@ -139,7 +139,7 @@ def _fetch_whole(j: _Job) -> None:
         "-f", j.fmt, "--merge-output-format", "mkv", "--remux-video", "mkv", "--no-simulate", "--abort-on-unavailable-fragments",
         "-O", "before_dl:SIZES %(requested_formats.:.filesize)j %(filesize,filesize_approx)j",
         "--progress-template", "download:GOT %(progress.downloaded_bytes)s %(info.format_id)s",
-        "-P", str(j.d), "-o", j.name + ".%(ext)s", j.url], stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        "-P", str(j.d), "-o", j.name.replace("%", "%%") + ".%(ext)s", j.url], stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     rc = progress.from_ytdlp(p.stdout)
     rc = p.wait() or rc
     if rc != 0 or not j.out.exists():
@@ -256,7 +256,7 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
     k0 = max([t0] + [t - off(vids[0]) for t, key in pk if key and t - off(vids[0]) <= w0 + 0.05])   # 一片 HLS 里常有好几个关键帧
     cut = max(k0 - 0.3, t0)     # ffmpeg 按解码时间丢开头，它比显示时间早一点（B 帧），所以留 0.3 秒，不然会丢掉这个关键帧
     # 下好的文件只有一部分字节，ffmpeg 会说“文件提前结束”，这是正常的，所以只显示致命错误
-    ff = [shutil.which("ffmpeg") or "ffmpeg", "-v", "fatal", "-y"]
+    ff = [shutil.which("ffmpeg") or "ffmpeg", "-nostdin", "-v", "fatal", "-y"]
     cmd = ff + ["-i", str(vids[0])]
     if auds:
         a0, acut = stitch.audio_packets(auds[0])[0][0] - off(auds[0]), j.parts / "_a.mka"

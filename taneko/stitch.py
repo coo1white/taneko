@@ -66,7 +66,7 @@ def frame_period(pk) -> float:
 def grab(path, t_from: float, count: int):
     """从文件里解码 count 帧缩略图（8x8 灰度），返回 [(pts, bytes)]；pts 与文件自己的时间轴一致。"""
     ss = max(0.0, t_from - container_start(path))
-    cmd = [_ff("ffmpeg"), "-hide_banner", "-nostats", "-v", "info", "-copyts", "-ss", "%.3f" % ss, "-i", str(path),
+    cmd = [_ff("ffmpeg"), "-nostdin", "-hide_banner", "-nostats", "-v", "info", "-copyts", "-ss", "%.3f" % ss, "-i", str(path),
            "-map", "0:v:0", "-vf", "scale=8:8:flags=area,format=gray,showinfo", "-frames:v", str(count + 40),
            "-f", "rawvideo", "-pix_fmt", "gray", "-"]
     r = subprocess.run(cmd, capture_output=True)
@@ -148,7 +148,7 @@ def duration_ok(actual: float, expected: float) -> bool:
 
 def _split(src, dst, kind, workdir):
     """把一条流（v 或 a）原样抽成单独的文件，时间戳不变。"""
-    r = subprocess.run([_ff("ffmpeg"), "-v", "error", "-y", "-copyts", "-i", str(src), "-map", "0:%s:0" % kind,
+    r = subprocess.run([_ff("ffmpeg"), "-nostdin", "-v", "error", "-y", "-copyts", "-i", str(src), "-map", "0:%s:0" % kind,
                         "-c", "copy", str(dst)], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(workdir))
     if r.returncode != 0:
         raise RuntimeError("抽取%s失败：%s" % ("视频" if kind == "v" else "音频", r.stderr[-300:]))
@@ -212,7 +212,7 @@ def assemble(out, chunks, seed=None, workdir=None, log=print):
                     f.write("outpoint %.6f\nduration %.6f\n" % (it[kind], it["dur"]))
         lists += ["-f", "concat", "-safe", "0", "-i", str(lst)]
     maps = ["-map", "0:v"] + (["-map", "1:a"] if audio else [])
-    r = subprocess.run([_ff("ffmpeg"), "-v", "error", "-y"] + lists + maps + ["-c", "copy", "-copyts", str(out)],
+    r = subprocess.run([_ff("ffmpeg"), "-nostdin", "-v", "error", "-y"] + lists + maps + ["-c", "copy", "-copyts", str(out)],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(workdir))
     if r.returncode != 0:
         raise RuntimeError("拼接失败：" + r.stderr[-300:])

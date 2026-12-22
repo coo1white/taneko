@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import glob
 import json
+import re
 from pathlib import Path
 
 from .core import PROJECTS, die, span
@@ -45,6 +46,8 @@ def create(name: str, url: str, section=None, browser=None) -> Path:
     parts = name.replace("\\", "/").strip("/").split("/")
     if len(parts) > DEPTH or any(not p or p in (".", "..") or p.startswith(("_", ".")) for p in parts):
         die("项目名 %s 不行：最多 %d 层，每层不能为空，也不能以 _ 或 . 开头" % (name, DEPTH))
+    if any(re.search(r'[<>:"|?*\x00-\x1f]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)', p, re.I) for p in parts):
+        die("项目名 %s 不行，它也是文件名：不能有 < > : \" | ? *，不能以点或空格结尾，也不能叫 con、nul 之类" % name)
     url = url.strip().strip("\"'“”‘’")   # 复制网址时常带上引号
     if not url.startswith(("http://", "https://")):
         die("%s 不像视频地址，要以 https:// 开头" % url)
