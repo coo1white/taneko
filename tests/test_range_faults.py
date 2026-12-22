@@ -1,0 +1,108 @@
+"""按索引下载遇到不听话的服务器、坏索引、写了一半的文件时：要么下对，要么说清楚，不能留下坏视频（ranges.py）。"""
+import os
+import random
+import socketserver
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from taneko import ranges  # noqa: E402
+
+DATA = random.Random(1).randbytes(300_000)
+INIT, LO, HI = 1000, 50_000, 249_999
+WANT = DATA[:INIT] + DATA[LO:HI + 1]
+
+
+def reply(code, body, crange=None, extra=""):
+    """一个完整的 HTTP 回应。crange："0-99/300" 这样的 Content-Range。"""
+    head = "HTTP/1.1 %d X\r\nConnection: close\r\nContent-Length: %d\r\n%s" % (code, len(body), extra)
+    return (head + ("Content-Range: bytes %s\r\n" % crange if crange else "") + "\r\n").encode() + body
+
+
+def good(a, b, data=DATA):
+    b = min(b, len(data) - 1)
+    return reply(206, data[a:b + 1], "%d-%d/%d" % (a, b, len(data)))
+
+
+class Case:
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.dst, self.asked, self.sleeps = Path(t.name) / "v.mp4", [], []
+        self.part = self.dst.with_name("v.mp4.part")
+        for p in (mock.patch("time.sleep", self.sleeps.append),
+                  mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def serve(self, answer):
+        """起一个服务器，第 n 次请求 a..b 时原样发回 answer(n, a, b) 这些字节；返回 getter。"""
+        asked = self.asked
+
+        class H(socketserver.StreamRequestHandler):
+            def handle(self):
+                a = b = 0
+                for line in iter(self.rfile.readline, b"\r\n"):
+                    if line.lower().startswith(b"range:"):
+                        a, b = [int(x) for x in line.decode().split("=")[1].split("-")]
+                asked.append((a, b))
+                try:
+                    self.wfile.write(answer(len(asked), a, b))
+                except OSError:      # 对方不想要剩下的，先挂断了
+                    pass
+        s = socketserver.TCPServer(("127.0.0.1", 0), H)
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        threading.Thread(target=s.serve_forever, args=(0.02,), daemon=True).start()
+        return ranges.getter("http://127.0.0.1:%d/v" % s.server_address[1], timeout=10)
+
+    def download(self, get, **kw):
+        ranges.download(get, self.dst, INIT, LO, HI, len(DATA), log=lambda *_: None, chunk=40_000, **kw)
+
+    def check_good(self, answer):
+        self.download(self.serve(answer))
+        self.assertTrue(self.dst.read_bytes() == WANT, "下好的文件和原来的不一样")
+
+    def check_stops(self, answer):
+        """一直出错：报 OSError（上层会说清楚），没有成品，已下的部分是对的。返回报错的话。"""
+        with self.assertRaises(OSError) as e:
+            self.download(self.serve(answer))
+        self.assertFalse(self.dst.exists())
+        self.assertTrue(WANT.startswith(self.part.read_bytes()), "已下的部分被写坏了")
+        return str(e.exception)
+
+
+class WrongBytes(Case, unittest.TestCase):
+    """服务器给的不是要的那一段。"""
+
+    def test_login_page_instead_of_the_video(self):
+        self.check_good(lambda n, a, b: reply(200, b"<html>login</html>" * 99) if n == 3 else good(a, b))
+
+    def test_whole_file_every_time(self):
+        self.check_stops(lambda n, a, b: reply(200, DATA) if n > 3 else good(a, b))
+        self.assertEqual(self.part.stat().st_size, INIT + 80_000)       # 前面下好的没有丢
+
+    def test_whole_file_is_not_read(self):
+        got = []
+        with self.assertRaises(OSError):
+            self.serve(lambda n, a, b: reply(200, DATA))(0, 99, got.append)
+        self.assertEqual(len(got), 0)
+
+    def test_another_part_of_the_file(self):
+        self.check_good(lambda n, a, b: reply(206, DATA[:b - a + 1], "0-%d/%d" % (b - a, len(DATA))) if n == 3 else good(a, b))
+
+    def test_more_than_asked(self):
+        self.check_good(lambda n, a, b: good(a, b + 5000))
+
+    def test_the_file_changed_on_the_server(self):
+        new = DATA[::-1] + b"more"
+        self.check_stops(lambda n, a, b: good(a, b, new if n > 3 else DATA))
+
+
+if __name__ == "__main__":
+    unittest.main()

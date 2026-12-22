@@ -28,23 +28,27 @@ def getter(url: str, headers=None, timeout=60):
     """返回 get(a, b, sink=None)：读字节 a..b（含两端）。给了 sink 就边收边交给它（每次 64 KiB），否则返回全部字节。
     读过一次后，get.total 是服务器报的文件总大小（没报则为 None）。"""
     def get(a, b, sink=None):
-        h, data, n = dict(headers or {}, Range="bytes=%d-%d" % (a, b)), [], 0
+        h, data, n, want = dict(headers or {}, Range="bytes=%d-%d" % (a, b)), [], 0, b - a + 1
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout) as r:
-                for blk in iter(lambda: r.read(65536), b""):
+                # 先核对再收：有的服务器或代理给整个文件、别的位置，或者一个登录网页（HTTP 200）
+                span, _, total = (r.headers.get("Content-Range") or "").rpartition("/")
+                if r.status != 206 or span.split("-")[0].strip("bytes =") != str(a):
+                    raise OSError("服务器给的不是要的那一段（HTTP %d）" % r.status)
+                if total.isdigit():
+                    if get.total not in (None, int(total)):
+                        raise OSError("服务器上的文件变了")
+                    get.total = int(total)
+                    want = min(b + 1, get.total) - a   # 要的范围超过了文件末尾，服务器只给到末尾
+                for blk in iter(lambda: r.read(min(65536, want - n)), b""):   # 多给的不要
                     (sink or data.append)(blk)
                     n += len(blk)
-                total = (r.headers.get("Content-Range") or "").rpartition("/")[2]
-                if total.isdigit():
-                    get.total = int(total)
         except urllib.error.HTTPError as e:
             if e.code == 403:
                 raise Refused("服务器拒绝了这个地址（HTTP 403）") from e
             raise
-        if get.total and b >= get.total:
-            b = get.total - 1   # 要的范围超过了文件末尾（文件比要读的头还小），服务器只给到末尾
-        if n != b - a + 1:
-            raise OSError("服务器返回了 %d 字节，应为 %d 字节" % (n, b - a + 1))
+        if n != want:
+            raise OSError("服务器返回了 %d 字节，应为 %d 字节" % (n, want))
         return b"".join(data)
     get.total = None
     return get
