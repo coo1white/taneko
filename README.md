@@ -150,7 +150,7 @@ taneko init game3 网址 --section 开始-结束   # 新建项目
 taneko run game3            # 跑完所有步骤，已完成的跳过
 taneko run .                # 在项目文件夹里运行；也可以给完整路径
 taneko status game3         # 一个项目的每一步
-taneko status --json        # 进度的 JSON 版，给脚本和 agent 读
+taneko status --json        # 进度的 JSON 版，给脚本和 agent 读；出错时是 {"error": "原因"}
 taneko fetch game3 --jobs 2 # 只跑下载这一步
 taneko doctor               # 检查工具
 ```

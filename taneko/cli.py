@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
-"""命令行：run / status / approve / doctor / key，以及每个阶段的单独命令（由阶段自己提供选项）。"""
+"""命令行：init / run / status / doctor，以及每个阶段的单独命令（由阶段自己提供选项）。"""
 from __future__ import annotations
 
 import argparse
+import json
+import os
+import re
 import sys
 
 from . import __version__, core, doctor, flow, project
@@ -11,7 +14,7 @@ from . import __version__, core, doctor, flow, project
 def cmd_init(a) -> None:
     d = project.create(a.name, a.url, a.section, a.browser)
     print("已建好项目：%s" % (d / "meta.json"))
-    print("下一步：%s run %s" % (core.COMMAND, d.name))
+    print("下一步：%s run %s" % (core.COMMAND, d.name if re.fullmatch(r"[\w.-]+", d.name) else '"%s"' % d.name))
 
 
 EXAMPLES = """例子：
@@ -61,8 +64,12 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     try:
         rc = args.fn(args)
+        sys.stdout.flush()
     except core.Fail as e:
-        print("错误：%s" % e)
+        print(json.dumps({"error": str(e)}, ensure_ascii=False) if getattr(args, "json", False) else "错误：%s" % e)
+        return core.EXIT_FAIL
+    except BrokenPipeError:         # 输出接给了 head 之类，对方看够就关了：不打 Python 的报错
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return core.EXIT_FAIL
     except KeyboardInterrupt:       # Ctrl+C：不打 Python 的报错，告诉用户怎么接着下
         print("\n已停止。已下的部分都留着，重跑同一条命令会接着下。")

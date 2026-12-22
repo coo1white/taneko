@@ -44,6 +44,27 @@ class Cli(unittest.TestCase):
         self.assertEqual((rc, "Traceback" in out), (1, False), out)
         self.assertIn("项目名", out)
 
+    def test_next_command_can_be_copied(self):
+        self.assertIn('run "my game"', self.w.taneko("init", "my game", "https://x.test/v")[1])
+
+    def test_json_stays_json_on_errors(self):
+        (self.w.projects / "p" / "meta.json").write_text("{", "utf-8")
+        for name in ("p", "nope"):
+            rc, out = self.w.taneko("status", name, "--json")
+            self.assertEqual(rc, 1)
+            self.assertTrue(json.loads(out)["error"])
+
+    @unittest.skipUnless(hasattr(__import__("signal"), "SIGPIPE"), "只有 macOS、Linux 上这样断")
+    def test_reader_closes_early(self):
+        """taneko status | head -1"""
+        p = subprocess.Popen([sys.executable, str(fakes.REPO / "taneko.py"), "status"], env=self.w.env, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        p.stdout.close()
+        err = p.stderr.read().decode("utf-8")
+        p.stderr.close()
+        p.wait()
+        self.assertEqual(err, "")
+
 
 if __name__ == "__main__":
     unittest.main()
