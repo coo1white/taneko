@@ -110,14 +110,14 @@ class Stage:
 # ---------------------------------------------------------------- 外部工具
 def tool_cmd(exe: str, module: str) -> list:
     """优先用和 taneko 装在一起的模块（pip 安装 taneko 时会带上 yt-dlp），
-    再找 PATH 里的可执行文件和用户目录的 Scripts；都没有就返回 []。"""
+    再找 PATH 里的可执行文件、用户目录的 Scripts 和 ~/.local/bin；都没有就返回 []。"""
     import importlib.util
     if importlib.util.find_spec(module):
         return [sys.executable, "-m", module]
     p = shutil.which(exe)
     if not p:
         import site
-        for base in (Path(site.getusersitepackages()).parent, Path(sys.executable).parent):
+        for base in (Path(site.getusersitepackages()).parent, Path(sys.executable).parent, Path.home() / ".local"):     # 最后一个：pipx 装的
             for cand in (base / "Scripts" / (exe + ".exe"), base / (exe + ".exe"), base / "bin" / exe):
                 if cand.exists():
                     return [str(cand)]
