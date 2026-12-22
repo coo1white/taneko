@@ -276,6 +276,29 @@ class EndToEnd(unittest.TestCase):
             self.assertEqual(rc, 0, out)
             self.assertNotIn("改用分段下载", out)
 
+    def test_force_downloads_again(self):
+        """--force：上次没通过检查的文件不能再用；下到一半的 --force 重跑时接着下。"""
+        with fakes.World() as w:
+            w.make("v.mp4", 60); w.make("a.m4a", 60, audio=True)
+            w.info = {"requested_formats": [w.fmt("v.mp4"), w.fmt("a.m4a", vcodec="none", acodec="aac")]}
+            w.taneko("init", "p", "https://x.test/v", "--browser", "none", "--section", "40-60")
+            self.assertEqual(w.taneko("fetch", "p", "--keep")[0], 0)
+            d = w.projects / "p"
+            (d / "p.mkv").rename(d / "_parts" / "_out.mkv")      # 摆成“没通过检查”的样子
+            rec = json.loads((d / "_fetch.json").read_text("utf-8"))
+            (d / "_fetch.json").write_text(json.dumps(dict(rec, finished=False)), "utf-8")
+            v, a = w.server.count["v.mp4"], w.server.count["a.m4a"]
+            w.server.fault = lambda path, n: "hang:60" if path == "a.m4a" and n > a + 1 else None     # 读完索引后声音卡住
+            p = w.start("fetch", "p", "--force")
+            while w.server.count["a.m4a"] < a + 2 and p.poll() is None:
+                time.sleep(0.05)
+            p.kill()
+            out = p.communicate()[0]
+            self.assertGreater(w.server.count["v.mp4"], v + 1, out)
+            w.server.fault, v = None, w.server.count["v.mp4"]
+            rc, out = w.taneko("fetch", "p", "--force")
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(w.server.count["v.mp4"], v, "画面已经重下好了，不该再下一遍")
 
 
 if __name__ == "__main__":
