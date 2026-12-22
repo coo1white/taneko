@@ -56,14 +56,15 @@ class Cli(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(__import__("signal"), "SIGPIPE"), "只有 macOS、Linux 上这样断")
     def test_reader_closes_early(self):
-        """taneko status | head -1"""
-        p = subprocess.Popen([sys.executable, str(fakes.REPO / "taneko.py"), "status"], env=self.w.env, stdin=subprocess.DEVNULL,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        p.stdout.close()
-        err = p.stderr.read().decode("utf-8")
-        p.stderr.close()
-        p.wait()
-        self.assertEqual(err, "")
+        """taneko status | head -1；报错时也一样（例如 | tee 被 Ctrl+C 一起停掉）。"""
+        for name in ("p", "nope"):
+            for env in (self.w.env, dict(self.w.env, PYTHONUNBUFFERED="1")):        # 输出攒着最后一起写，或者马上写
+                p = subprocess.Popen([sys.executable, str(fakes.REPO / "taneko.py"), "status", name], env=env, stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                p.stdout.close()
+                err = p.stderr.read().decode("utf-8")
+                p.stderr.close()
+                self.assertEqual((p.wait(), err), (1, ""), name)
 
 
 if __name__ == "__main__":

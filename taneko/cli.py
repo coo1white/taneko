@@ -63,13 +63,19 @@ def main(argv=None) -> int:
         return core.EXIT_OK
     args = ap.parse_args(argv)
     try:
-        rc = args.fn(args)
+        rc = _call(args)
         sys.stdout.flush()
-    except core.Fail as e:
-        print(json.dumps({"error": str(e)}, ensure_ascii=False) if getattr(args, "json", False) else "错误：%s" % e)
-        return core.EXIT_FAIL
+        return rc
     except BrokenPipeError:         # 输出接给了 head 之类，对方看够就关了：不打 Python 的报错
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return core.EXIT_FAIL
+
+
+def _call(args) -> int:
+    try:
+        rc = args.fn(args)
+    except core.Fail as e:
+        print(json.dumps({"error": str(e)}, ensure_ascii=False) if getattr(args, "json", False) else "错误：%s" % e)
         return core.EXIT_FAIL
     except KeyboardInterrupt:       # Ctrl+C：不打 Python 的报错，告诉用户怎么接着下
         print("\n已停止。已下的部分都留着，重跑同一条命令会接着下。")

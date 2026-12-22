@@ -152,6 +152,7 @@ class World:
         self.info, self.source, self.extra = {}, "", {}     # extra：假 yt-dlp 的 stderr / rc / sleep / fail_from / audio / piece_source / in_list
         self.env = dict(os.environ, FAKE_DIR=str(self.dir), TANEKO_PROJECTS=str(self.projects),
                         PYTHONPATH=str(self.dir / "py"), PYTHONUTF8="1", no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
+        self.env.pop("PYTHONUNBUFFERED", None)      # 和用户的终端一样：接到管道时输出先攒着
 
     def __enter__(self):
         return self
