@@ -164,6 +164,10 @@ def _formats(j: _Job) -> list:
             "再在 meta.json 的 \"fetch\" 里写 \"browser\": \"firefox\"（或你用的浏览器），然后重跑。"
             "\n没有浏览器的服务器：从浏览器导出 cookies.txt，在 \"fetch\" 里写 \"cookies\": \"文件路径\"。" % why)
     info = json.loads(r.stdout.strip().splitlines()[-1])
+    (w0, w1), dur = j.want["range"], info.get("duration")       # 直播的时长还在变，不能信；没报时长就照旧下
+    if dur and info.get("live_status") not in ("is_live", "post_live") and (w0 >= dur or w1 > dur + stitch.tolerance(w1 - w0)):
+        die("视频只有 %s 长，要下的是 %s → %s。改 meta.json 里的 \"download\"，再重跑。（要是网站把时长写错了，用 fetch 加 --sections 直接下）"
+            % tuple(map(sections.s2t, (dur, w0, w1))))
     fs = info.get("requested_formats") or [info]
     for f in fs:
         if f.get("protocol") not in ("https", "m3u8_native", "m3u8") or not f.get("url"):
@@ -267,7 +271,9 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
     ok, msg = stitch.verify(tmp, expected_s=w1 - w0, need_audio=bool(auds))
     print("检查结果：" + msg)
     if not ok:
-        die("结果没通过检查，已保留在 %s，不会覆盖。可以加 --sections 改用分段下载。" % tmp)
+        end = pk[-1][0] - off(vids[0])
+        die("结果没通过检查，已保留在 %s，不会覆盖。%s" % (tmp, "可以加 --sections 改用分段下载。" if end > w1 - stitch.tolerance(w1 - w0) else
+            "下到的画面在 %s 就结束了，视频可能只到这里：是的话，改 meta.json 里的 \"download\" 再重跑。" % sections.s2t(end)))
     shutil.move(str(tmp), str(j.out))
     if not j.a.keep:
         shutil.rmtree(j.parts, ignore_errors=True)
