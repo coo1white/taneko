@@ -12,18 +12,10 @@ from .core import PROJECTS, die, span
 DEPTH = 3  # 项目可以放在 projects/ 下最多 3 层，例如 projects/<系列>/<项目>/
 
 
-def _hidden(d: Path) -> bool:
-    return any(part.startswith(("_", ".")) for part in d.relative_to(PROJECTS).parts)
-
-
-def _find(pattern: str) -> list:
+def dirs(pattern: str = "*") -> list:
     """projects/ 下各层里匹配 <pattern>/meta.json 的文件夹（跳过 _ 和 . 开头的）。"""
-    if not PROJECTS.is_dir():
-        return []
-    hits = []
-    for depth in range(DEPTH):
-        hits += [m.parent for m in PROJECTS.glob("/".join(["*"] * depth + [pattern, "meta.json"]))]
-    return sorted(d for d in hits if not _hidden(d))
+    hits = [m.parent for depth in range(DEPTH) for m in PROJECTS.glob("/".join(["*"] * depth + [pattern, "meta.json"]))]
+    return sorted(d for d in hits if not any(part.startswith(("_", ".")) for part in d.relative_to(PROJECTS).parts))
 
 
 def project_dir(ref: str) -> Path:
@@ -36,7 +28,7 @@ def project_dir(ref: str) -> Path:
             if (hit / "meta.json").exists():
                 return hit
         die("%s 里没有 meta.json，不是项目文件夹" % d)
-    hits = _find(glob.escape(ref))
+    hits = dirs(glob.escape(ref))
     if not hits:
         die("在 %s 下找不到项目 %s（找了 %d 层；也可以直接给项目文件夹的路径）" % (PROJECTS, ref, DEPTH))
     if len(hits) > 1:
@@ -56,7 +48,7 @@ def create(name: str, url: str, section=None, browser=None) -> Path:
         die("%s 不像视频地址，要以 https:// 开头" % url)
     if section:
         span(section)
-    same = _find(glob.escape(parts[-1]))
+    same = dirs(glob.escape(parts[-1]))
     if same:
         die("已经有叫 %s 的项目：%s。换个名字，或者直接 run 它；网址或时间写错了，改里面的 meta.json" % (parts[-1], same[0]))
     d = PROJECTS.joinpath(*parts)
@@ -93,8 +85,3 @@ def video_path(d: Path, meta: dict) -> Path:
     """成品的位置（只在这里定义一次）。文件夹里别的 .mkv 不算，例如 yt-dlp 合并到一半留下的 <name>.temp.mkv。"""
     name = (meta.get("section") or {}).get("name") or (meta.get("fetch") or {}).get("name") or "video"
     return d / (str(name) + ".mkv")
-
-
-def dirs() -> list:
-    """所有项目文件夹。"""
-    return _find("*")
