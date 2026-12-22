@@ -26,8 +26,7 @@ class Bar:
     def __init__(self, total, unit=None, out=None, clock=time.monotonic):
         self.total, self.unit, self.out, self.clock = max(total, 1), unit, out or sys.stdout, clock
         self.tty = bool(getattr(self.out, "isatty", lambda: False)())
-        self.t0 = self.shown = None
-        self.win, self.speed, self.tenth, self.width, self.text = None, 0.0, None, 0, ""
+        self.t0 = self.shown = self.win = self.tenth = None; self.speed, self.width, self.text = 0.0, 0, ""
 
     def update(self, done, got=0) -> None:
         now = self.clock()
@@ -87,6 +86,5 @@ def from_ytdlp(lines) -> int:
             bar.update(done + have, sum(h - s for s, h in first.values()))
         elif kind != "GOT":
             (bar.note if bar else print)(line.rstrip())
-    if bar:
-        bar.close()
+    bar and bar.close()
     return 0

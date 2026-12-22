@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 from . import progress, stitch
@@ -97,7 +98,12 @@ def _download(j) -> None:
         "-O", "before_dl:SIZES %(filesize,filesize_approx)d", "--progress-template", "download:GOT %(progress.downloaded_bytes)s %(info.format_id)s",
         "-P", ".", "-o", j.name.replace("%", "%%").replace("$", "%(_|$)s") + tag + ".%(ext)s", j.url],
         cwd=j.d, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
-    rc = progress.from_ytdlp(_until_full(p, j.d, began)) or p.wait()
+    try:
+        rc = progress.from_ytdlp(_until_full(p, j.d, began)) or p.wait()
+    except KeyboardInterrupt:       # 等 yt-dlp 收完尾（最多 10 秒）再走：它还要写 cookies 副本，副本先删了的话，会露出一屏 Python 报错
+        p.stdout.close()            # 只有 taneko 被 kill 时，yt-dlp 靠这个知道该停了
+        any(p.poll() is not None or time.sleep(0.1) for _ in range(100))
+        raise
     if rc != 0:
         _shorten(j.d.glob(parts) if began else [])
         die("下载没有完成（退出码 %s），原因看上面 yt-dlp 的报错。重跑同一条命令会接着下。总是失败，就运行 doctor，看 yt-dlp 是不是旧了。" % rc)

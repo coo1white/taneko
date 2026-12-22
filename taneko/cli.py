@@ -46,8 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
     for st in flow.STAGES.values():
         p = sp.add_parser(st.name, help=st.label)
         p.add_argument("project", help="项目名，或项目文件夹的路径")
-        if st.args:
-            st.args(p)
+        st.args and st.args(p)
         p.set_defaults(fn=st.run)
     return ap
 

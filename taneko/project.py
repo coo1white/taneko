@@ -43,17 +43,12 @@ def create(name: str, url: str, section=None, browser=None) -> Path:
     url = re.sub(r"\\(?=[?=&])", "", url.strip().strip("\"'“”‘’"))   # 复制网址时常带上引号；有的终端会在 ? = & 前加反斜杠
     if not url.startswith(("http://", "https://")):
         die("%s 不像视频地址，要以 https:// 开头" % url)
-    if section:
-        span(section)
+    section and span(section)
     d = PROJECTS.joinpath(*parts)
     same = dirs(glob.escape(parts[-1])) or [d] * (d / "meta.json").exists()       # 后一半：macOS 上 [a] 和 [A] 是同一个文件夹
     if same:
         die("已经有叫 %s 的项目：%s。换个名字，或者直接 run 它；网址或时间写错了，改里面的 meta.json" % (parts[-1], same[0]))
-    meta = {"source_url": url, "section": {"name": parts[-1]}}
-    if section:
-        meta["section"]["download"] = section
-    if browser:
-        meta["fetch"] = {"browser": browser}
+    meta = {"source_url": url, "section": {"name": parts[-1], **({"download": section} if section else {})}, **({"fetch": {"browser": browser}} if browser else {})}
     d.mkdir(parents=True, exist_ok=True)
     save_meta(d, meta)
     return d

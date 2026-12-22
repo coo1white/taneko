@@ -8,7 +8,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fakes  # noqa: E402
 import test_hls  # noqa: E402
-from taneko import sections, stitch  # noqa: E402
+from taneko import hls, sections, stitch  # noqa: E402
 
 
 class EveryFrame(unittest.TestCase):
@@ -111,6 +111,40 @@ class EveryFrame(unittest.TestCase):
     def test_half_a_segment_where_the_sound_comes_back_first(self):
         """有 B 帧的视频，每一片里声音比画面早一点开始：一样算没下好。"""
         self.test_half_a_segment_from_the_site(bf="2")
+
+    def test_half_a_segment_of_the_sound_alone(self):
+        """画面和声音各是一个列表（fMP4，例如 X），声音的一片只有前半截：以前说完成，从那里到结尾都没声音。网站好了再重跑，每一帧都在。"""
+        self.encode("h", secs=20, seg=4, av="v", kind="fmp4", extra=["-bf", "0"])
+        self.encode("a", secs=20, seg=4, av="a", kind="fmp4")
+        part = self.w.files / "a_002.m4s"
+        whole = part.read_bytes()
+        part.write_bytes(whole[:len(whole) // 2])
+        fmts = self.w.fmt("h.m3u8"), self.w.fmt("a.m3u8", vcodec="none", acodec="aac")
+        rc, out, mkv = self.fetch("2-18", *fmts)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("只有前半截", out)
+        self.assertFalse(mkv.exists())
+        part.write_bytes(whole)
+        rc, out, mkv = self.fetch("2-18", *fmts)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.missing(mkv, "a.m3u8", 2, 18, "a"), [])
+
+    def test_where_a_piece_ends(self):
+        """fMP4 的一片：每一块开头写着自己多长。长度写成 0（一直到结尾）、1（写在后面 8 个字节里）的也认得；少一个字节就不收。"""
+        box = lambda kind, body: (8 + len(body)).to_bytes(4, "big") + kind + body  # noqa: E731
+        big = (1).to_bytes(4, "big") + b"mdat" + (16 + 50).to_bytes(8, "big") + b"x" * 50
+        for data in (box(b"styp", b"msdh") + box(b"moof", b"m" * 30) + box(b"mdat", b"x" * 50), box(b"moof", b"m" * 30) + big,
+                     box(b"emsg", b"e" * 9) + box(b"moof", b"m") + b"\0\0\0\0mdat" + b"x" * 50):
+            for n in (0, 1, 20, 49, 57):
+                if n and b"\0\0\0\0mdat" in data:       # 没写长度：看不出来
+                    continue
+                (self.w.files / "s.m4s").write_bytes(data[:len(data) - n])
+                get = hls.opener()
+                if n:
+                    with self.assertRaisesRegex(OSError, "只有前半截"):
+                        get(self.w.server.url + "s.m4s")
+                else:
+                    self.assertEqual(get(self.w.server.url + "s.m4s"), data)
 
     def test_a_pause_of_the_video_itself(self):
         """源视频自己停了 1.6 秒（画面和声音都没有），不停在两片的交界：照样收下，说一声。"""

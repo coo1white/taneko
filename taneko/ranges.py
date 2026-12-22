@@ -238,8 +238,7 @@ def download(get, dst: Path, init: int, lo: int, hi: int, size: int, log=print, 
     def sink(blk):
         f.write(blk)
         got[0] += len(blk); got[1] += len(blk)
-        if tick:
-            tick(got[0], got[1])
+        tick and tick(got[0], got[1])
 
     def once(*_):       # 每次（包括重试）都从文件里已有的字节接着要
         got[0] = have = f.seek(0, 2)   # 以文件里真有的为准：硬盘满时一块可能只写进去一半

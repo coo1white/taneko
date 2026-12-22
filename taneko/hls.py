@@ -21,8 +21,12 @@ def opener(headers=None, timeout=60):
         with ranges.plain_errors(), urllib.request.urlopen(urllib.request.Request(ascii_url(url), headers=dict(headers or {})), timeout=timeout) as r:
             fetch.url = r.url       # 可能被转到了别的地址：播放列表里的相对地址要从转到的地址算
             data = r.read()
-            if not data:        # 当成下好的话，成品里这几秒是空的，检查还会以为源视频就这样
-                raise OSError("服务器给的内容是空的；一直这样的话，加 --sections 试试")
+            i = 0       # fMP4 的每一块开头写着自己多长，加起来比收到的多，就是只有前半截
+            while data[4:8] in (b"ftyp", b"styp", b"sidx", b"moof", b"emsg", b"prft") and i < len(data):
+                n = int.from_bytes(data[i:i + 4], "big") or len(data) - i       # 0：一直到结尾；1：长度写在后面 8 个字节里
+                i += max(8, int.from_bytes(data[i + 8:i + 16], "big") if n == 1 else n)
+            if not data or i > len(data):       # 当成下好的话，成品里这几秒是空的，检查还会以为源视频就这样
+                raise OSError("服务器给的内容是空的，或者只有前半截；一直这样的话，加 --sections 试试")
             if data[:1] == b"<":
                 raise OSError("服务器给的是一个网页，不是视频，可能要重新登录")
             return data

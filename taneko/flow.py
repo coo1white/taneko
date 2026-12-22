@@ -22,8 +22,7 @@ def defaults(st: core.Stage, name: str, jobs: int, connections=None) -> argparse
     """run 调用某阶段时的参数：就是单独运行这个阶段时的默认值（只有一处定义）。"""
     p = argparse.ArgumentParser()
     p.add_argument("project")
-    if st.args:
-        st.args(p)
+    st.args and st.args(p)
     a = p.parse_args([name])
     a.jobs, a.connections = jobs, connections
     return a

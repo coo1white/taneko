@@ -1,7 +1,6 @@
 """分段下载后的无缝拼接（只用标准库 + ffmpeg/ffprobe）。
 
-背景：yt-dlp 的 --download-sections 靠 ffmpeg 截取，断了无法续传。办法是把一局切成若干小段下载，
-每段都加 -copyts（保留视频里的绝对时间戳），再按关键帧精确拼接。
+背景：yt-dlp 的 --download-sections 靠 ffmpeg 截取，断了无法续传。办法是切成若干小段下载，每段都加 -copyts（保留视频里的绝对时间戳），再按关键帧精确拼接。
 旧的半截文件（没有 -copyts，时间从 0 开始）作为“种子”，用画面比对找到它在绝对时间轴上的位置。
 """
 import re
@@ -80,8 +79,7 @@ def grab(path, t_from: float, count: int):
 
 def align(seed, chunk0, tail_s=12.0, head_s=45.0):
     """找出 seed（相对时间）和 chunk0（绝对时间）的偏移 d：chunk0 的时间 = seed 的时间 + d。"""
-    spk = video_packets(seed)
-    cpk = video_packets(chunk0)
+    spk, cpk = video_packets(seed), video_packets(chunk0)
     if not spk or not cpk:
         raise RuntimeError("读不到视频包，文件可能损坏")
     fp = frame_period(spk)
