@@ -43,8 +43,13 @@ out = pathlib.Path(opt("-P")) / opt("-o").replace("%(ext)s", "mkv").replace("%%"
 if "--download-sections" in a:                   # 截一片：和真的一样靠 ffmpeg，-copyts 保留绝对时间
     sec = lambda t: sum(float(v) * 60 ** i for i, v in enumerate(reversed(t.split(":"))))
     s, e = map(sec, opt("--download-sections").lstrip("*").split("-"))
-    sys.exit(subprocess.call(["ffmpeg", "-v", "error", "-y", "-nostdin", "-ss", str(s), "-to", str(e), "-copyts",
-                              "-i", plan["source"], "-c", "copy", str(out)]))
+    if s in plan.get("fail_from", []):           # 从这些秒数开始的片总是失败
+        sys.exit(1)
+    ins = []
+    for src in [plan["source"]] + plan.get("audio", []):    # 声音是另一个文件时，两边各自跳到起点
+        ins += ["-ss", str(s), "-t", str(e - s), "-copyts", "-i", src]
+    maps = ["-map", "0", "-map", "1:a"] if plan.get("audio") else []
+    sys.exit(subprocess.call(["ffmpeg", "-v", "error", "-y", "-nostdin"] + ins + maps + ["-c", "copy", str(out)]))
 src = pathlib.Path(plan["source"]); n = src.stat().st_size     # 整条
 print("SIZES NA %d" % n, flush=True)
 print("GOT %d x" % n, flush=True)
@@ -122,7 +127,7 @@ class World:
         (self.dir / "py" / "yt_dlp" / "__init__.py").write_text("", "utf-8")
         (self.dir / "py" / "yt_dlp" / "__main__.py").write_text(YTDLP, "utf-8")
         self.server = Server(self.files)
-        self.info, self.source, self.extra = {}, "", {}     # extra：假 yt-dlp 的 stderr / rc / sleep
+        self.info, self.source, self.extra = {}, "", {}     # extra：假 yt-dlp 的 stderr / rc / sleep / fail_from / audio
         self.env = dict(os.environ, FAKE_DIR=str(self.dir), TANEKO_PROJECTS=str(self.projects),
                         PYTHONPATH=str(self.dir / "py"), PYTHONUTF8="1", no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
 
