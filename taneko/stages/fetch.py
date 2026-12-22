@@ -10,6 +10,7 @@
   旧的“半截文件”（<name>.mkv 比应有的短）会被当作种子接着用，不用从头来。
 “下载完整”只有一个标准：stitch.duration_ok。
 """
+import glob
 import itertools
 import json
 import shutil
@@ -36,10 +37,26 @@ def _need_tools() -> None:
         shutil.which(t) or die("找不到 %s，没法检查视频有没有下完。运行 doctor 看怎么装" % t)
 
 
+def _want(meta: dict) -> dict:
+    """要下的是什么：网址和范围。换一种写法（0:10 和 10）不算变。"""
+    dl = (meta.get("section") or {}).get("download")
+    return {"url": meta.get("source_url"), "range": list(span(dl)) if dl else None}
+
+
+def _record(d: Path) -> dict:
+    """_fetch.json：文件夹里的成品和半成品是为哪个网址、哪一段下的，下完没有。旧版本的项目没有它，返回 {}。"""
+    try:
+        r = json.loads((d / "_fetch.json").read_text("utf-8"))
+        return r if isinstance(r, dict) and "want" in r else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def done(d: Path, meta: dict) -> bool:
-    v = video_path(d, meta)
-    exp = expected_duration(meta)
-    if not v.exists() or (exp is not None and (d / "_parts").exists()):
+    v, exp, r = video_path(d, meta), expected_duration(meta), _record(d)
+    if not v.exists() or (r and r["want"] != _want(meta)):     # 下完后改了网址或范围
+        return False
+    if exp is not None and (d / "_parts").exists() and not r.get("finished"):   # --keep 下完后 _parts 也在
         return False
     _need_tools()
     return stitch.duration_ok(stitch.video_duration(v), exp or 0)   # 整条只看能不能读出时长：没写完的 mkv 读不出
@@ -65,6 +82,7 @@ class _Job:
         self.d = project_dir(a.project)
         meta = load_meta(self.d)
         self.url = meta.get("source_url") or die("meta.json 里没有 source_url")
+        self.want = _want(meta)
         self.sec = meta.get("section", {}) or {}
         fcfg = meta.get("fetch", {}) or {}
         self.fmt = a.format or fcfg.get("format") or "bv*+ba/b"
@@ -239,6 +257,20 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
 def cmd_fetch(a) -> None:
     _need_tools()
     j = _Job(a)
+    r, rec = _record(j.d), j.d / "_fetch.json"
+    save = lambda ok: rec.write_text(json.dumps({"want": j.want, "finished": ok}), "utf-8")  # noqa: E731
+    if r and r["want"] != j.want:       # 旧成品、半成品都不能接着用（yt-dlp 只按文件名续传，会把两个视频接在一起）
+        old = [f for f in j.d.glob(glob.escape(j.name) + ".*") if f.suffix not in (".json", ".txt")]
+        old += [j.parts] if j.parts.exists() else []
+        if old:
+            _set_aside(j, old + [rec], "网址或范围改过了，以前下的是另一段")
+    if a.force or r.get("want") != j.want:
+        save(False)
+    _fetch(j, a)
+    save(True)
+
+
+def _fetch(j: _Job, a) -> None:
     if not j.sec.get("download"):
         return _fetch_whole(j)
     w0, w1 = span(j.sec["download"])

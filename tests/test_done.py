@@ -99,6 +99,88 @@ class Broken(Base, unittest.TestCase):
         self.assertIn("跳过（已完成）", self.ok("run", "p"))
 
 
+class Keep(Base, unittest.TestCase):
+    def test_keep_counts_as_done(self):
+        self.init("--section", "4-14")
+        self.ok("fetch", "p", "--keep")
+        self.assertTrue((self.d / "_parts").exists())
+        self.assertEqual(self.state(), "done")
+        self.assertIn("跳过（已完成）", self.ok("run", "p"))
+
+
+class Changed(Base, unittest.TestCase):
+    """下完后改了范围或网址：不能把旧的那段当成新的。"""
+
+    def test_other_section(self):
+        self.init("--section", "4-14", secs=40)
+        self.ok("run", "p")
+        old = self.out.read_bytes()
+        self.edit(section={"download": "24-34"})
+        self.assertEqual(self.state(), "next")
+        self.assertIn("_old1", self.ok("run", "p"))
+        self.assertNotEqual(self.out.read_bytes(), old)
+        self.assertEqual((self.d / "_old1" / "p.mkv").read_bytes(), old)     # 旧的那段没丢
+        self.assertEqual(self.state(), "done")
+
+    def test_changed_my_mind(self):
+        """改了范围又想换回去：把 _old1 里的文件全部移回来就行，不用重下。"""
+        self.init("--section", "4-14", secs=40)
+        self.ok("run", "p")
+        old = self.out.read_bytes()
+        self.edit(section={"download": "24-34"})
+        self.w.extra = {"rc": 1}
+        self.assertEqual(self.w.taneko("fetch", "p")[0], 1)
+        for f in (self.d / "_old1").iterdir():
+            f.replace(self.d / f.name)
+        self.edit(section={"download": "4-14"})
+        self.assertEqual(self.state(), "done")
+        self.assertEqual(self.out.read_bytes(), old)
+
+    def test_same_section_written_differently(self):
+        self.init("--section", "4-14")
+        self.ok("run", "p")
+        self.edit(section={"download": "0:04-0:00:14"})
+        self.assertEqual(self.state(), "done")
+
+    def test_other_url_does_not_reuse_parts(self):
+        """换了网址：成品和 _parts 里同名的半成品都不能接着用。"""
+        self.init("--section", "4-14")
+        self.ok("fetch", "p", "--keep")
+        old = self.out.read_bytes()
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-nostdin", "-i", str(self.w.source), "-vf", "negate", "-g", "20", "-f", "mp4",
+                        "-movflags", "+dash+global_sidx+frag_keyframe", str(self.w.files / "w.mp4")], check=True)
+        self.w.info = self.w.fmt("w.mp4", format_id="v_mp4")
+        self.edit(source_url="https://x.test/w")
+        self.assertEqual(self.state(), "next")
+        self.assertIn("按索引下载格式", self.ok("run", "p"))
+        self.assertNotEqual(self.out.read_bytes(), old)
+
+    def test_other_url_whole_does_not_resume_the_old_part(self):
+        self.init()
+        self.w.extra = {"rc": 1}
+        self.assertEqual(self.w.taneko("run", "p")[0], 1)
+        (self.d / "p.f303.webm.part").write_bytes(b"old video")     # yt-dlp 会按文件名接着下
+        self.edit(source_url="https://x.test/w")
+        self.w.extra = {}
+        self.ok("run", "p")
+        self.assertFalse((self.d / "p.f303.webm.part").exists())
+        self.assertTrue((self.d / "meta.json").exists())
+
+    def test_old_project_without_record(self):
+        """旧版本下好的成品没有记录：照旧算完成。旧的半截文件照旧接着用。"""
+        self.init("--section", "4-14")
+        self.ok("run", "p")
+        (self.d / "_fetch.json").unlink()
+        self.assertEqual(self.state(), "done")
+        self.assertIn("跳过（已完成）", self.ok("run", "p"))
+
+    def test_old_half_file_is_still_the_seed(self):
+        self.init("--section", "0-60", secs=60)
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-t", "40", "-i", str(self.w.source), "-c", "copy", str(self.out)], check=True)
+        self.w.info = self.w.fmt("v.mp4", protocol="http_dash_segments")
+        self.assertIn("作为种子接着用", self.w.taneko("run", "p")[1])
+
+
 class BadMeta(Base, unittest.TestCase):
     BAD = {"逗号": '{"source_url": "u"\n "section": {}}', "列表": "[]", "section": '{"source_url": "u", "section": "4-14"}',
            "fetch": '{"source_url": "u", "fetch": "firefox"}', "范围": '{"source_url": "u", "section": {"download": "abc"}}'}
