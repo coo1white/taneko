@@ -32,8 +32,10 @@ YTDLP = r'''
 import json, ntpath, os, pathlib, shutil, subprocess, sys, time
 base = pathlib.Path(os.environ["FAKE_DIR"]); a = sys.argv[1:]
 (base / "calls").mkdir(exist_ok=True)            # 一次一个文件：同时下两片时，写同一个文件会互相盖掉（Windows）
-(base / "calls" / ("%020d-%d.json" % (time.time_ns(), os.getpid()))).write_text(json.dumps(a), "utf-8")
-nth = len(list((base / "calls").iterdir()))      # 这是第几次被调用
+call = base / "calls" / ("%020d-%d" % (time.time_ns(), os.getpid()))
+call.write_text(json.dumps(a), "utf-8")
+call.replace(call.with_suffix(".json"))          # 写完才改成这个名字：测试边跑边看，不会读到写了一半的
+nth = len(list((base / "calls").glob("*.json")))      # 这是第几次被调用
 plan = json.loads((base / "plan.json").read_text("utf-8"))
 if "--version" in a:
     print("2026.10.26"); sys.exit(0)
