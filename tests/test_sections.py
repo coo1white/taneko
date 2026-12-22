@@ -244,9 +244,8 @@ class Half(Case, unittest.TestCase):
         self.w.extra = {"rc": 1}
         self.fetch("--retries", "1", rc=1)
         self.w.extra = {}
-        self.section("10-40")
-        self.assertIn("--no-seed", self.fetch(rc=1))
-        self.fetch("--no-seed")
+        self.section("10-40")              # 改过范围：旧的移到一边，直接重下，不用再加 --no-seed
+        self.fetch()
         self.assertAlmostEqual(self.length(), 30, delta=6)
 
 
