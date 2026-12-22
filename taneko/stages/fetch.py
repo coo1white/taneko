@@ -107,12 +107,11 @@ class _Job:
         if not browser and not cfile and not _has_firefox():
             browser = "none"
             print("这台机器上没有 Firefox 的登录信息，这次不登录下载。要用别的浏览器，见 README 的“不用 Firefox？”")
-        browser = browser or "firefox"
         self.out = video_path(self.d, meta)
         self.name = self.out.name[:-len(".mkv")]
         self.parts = self.d / "_parts"
         self.ytdlp = tool_cmd("yt-dlp", "yt_dlp") + ONE
-        self.cookies = [] if browser == "none" else ["--cookies-from-browser", browser]
+        self.cookies = [] if browser == "none" else ["--cookies-from-browser", browser or "firefox"]
         if cfile:       # 没有浏览器的服务器：用从浏览器导出的 cookies.txt。相对路径从项目文件夹算
             cfile = self.d / os.path.expanduser(cfile)
             cfile.is_file() or die("找不到 cookies 文件 %s" % cfile)     # yt-dlp 不会报错，只会当成没登录

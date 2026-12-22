@@ -135,6 +135,36 @@ class Cookies(unittest.TestCase):
                 self.assertEqual(list((w.dir / "tmp").iterdir()), [], "副本没有删")
                 self.assertEqual((w.dir / "c.txt").read_bytes(), JAR)
 
+    @unittest.skipUnless(os.name == "posix", "Windows 上不能给另一个进程发 Ctrl+C")
+    def test_waits_until_ytdlp_has_put_its_things_away(self):
+        """yt-dlp 停下时还要写 cookies 副本：taneko 先走、先删了副本的话，屏幕上会出一屏 Python 报错。只有 taneko 被停掉时也一样。"""
+        child = """import pathlib, signal, sys, time
+signal.signal(signal.SIGINT, signal.default_int_handler)
+try:
+    while True:
+        print("x", flush=True); time.sleep(0.05)
+except (KeyboardInterrupt, BrokenPipeError):
+    time.sleep(0.7); pathlib.Path(sys.argv[1]).write_text("写好了", "utf-8"); sys.stdout = None"""
+        popen = subprocess.Popen
+        for both in True, False:
+            with self.subTest(both=both):
+                d, made = Path(tempfile.mkdtemp(dir=fakes.MADE)), []
+
+                def start(cmd, **kw):
+                    made.append(popen([sys.executable, "-c", child, str(d / "jar")], **kw))
+                    return made[0]
+
+                def stop(lines):
+                    next(iter(lines))
+                    both and made[0].send_signal(signal.SIGINT)
+                    raise KeyboardInterrupt
+                j = SimpleNamespace(ytdlp=[], cookies=[], conn=[], fmt="b", d=d, name="v", out=d / "v.mkv", url="u")
+                with mock.patch.object(whole.subprocess, "Popen", start), mock.patch.object(whole.progress, "from_ytdlp", stop), \
+                        redirect_stdout(io.StringIO()), self.assertRaises(KeyboardInterrupt):
+                    whole.fetch(j)
+                self.assertTrue((d / "jar").exists(), "没等 yt-dlp 写完就走了")
+                made[0].wait(10)
+
 
 class Waiting(unittest.TestCase):
     def test_says_that_it_is_trying_again(self):
