@@ -193,6 +193,8 @@ def _fetch_ranges(j: _Job, w0: float, w1: float, tries: int = 3) -> None:
             n, most = 1 if have > most else n + 1, max(have, most)      # 有进度就重新数
             print("网站一直拒绝这个地址（403），重新取地址再试（第 %d/%d 次）。已下的部分不会丢。" % (n, tries), flush=True)
         except OSError as e:
+            if "CERTIFICATE" in str(e):     # 这台机器的 Python 没装根证书，重跑多少次都一样；yt-dlp 自带，分段下载能用
+                raise ranges.NoIndex(str(e))
             die("下载中断：%s。已下的部分在 %s，重跑同一条命令会接着下。" % (e, j.parts))
     raise ranges.NoIndex("连着换了 %d 次地址都被拒绝（403）" % tries)
 

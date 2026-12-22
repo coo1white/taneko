@@ -131,6 +131,16 @@ class Environment(unittest.TestCase):
         with mock.patch("urllib.request.urlopen", side_effect=bad), mock.patch("time.sleep"), self.assertRaises(ranges.NoIndex):
             ranges.index("mp4", ranges.getter("https://x.test/v"))
 
+    def test_playlists_without_root_certificates_use_sections_too(self):
+        self.w.source = self.w.make("h.m3u8", 30)
+        self.w.info = self.w.fmt("h.m3u8", acodec="aac")
+        self.init("--section", "10-20")
+        bad = urllib.error.URLError(ssl.SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed"))
+        with mock.patch("urllib.request.urlopen", side_effect=bad):
+            rc, out = self.here("run", str(self.w.projects / "p"))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("改用分段下载", out)
+
 
 if __name__ == "__main__":
     unittest.main()
