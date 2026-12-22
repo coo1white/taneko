@@ -28,6 +28,17 @@ class EveryFrame(unittest.TestCase):
         for kind in "va":
             self.assertEqual(self.missing(mkv, "h.m3u8", 5, 11.55, kind), [])
 
+    def test_sound_at_the_first_seam(self):
+        """从 0 秒开始的分段下载：第一片的声音常从 -0.02 秒开始，和第二片接上时不能少一小截。"""
+        src = self.w.source = self.w.files / "v.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-nostdin", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=10", "-f", "lavfi", "-i",
+                        "anoisesrc=seed=1:amplitude=0.3", "-t", "20", "-c:v", "libx264", "-g", "20", "-c:a", "aac", str(src)], check=True)
+        self.w.info = self.w.fmt("v.mp4", acodec="aac", protocol="http_dash_segments")
+        self.w.taneko("init", "p", "https://x.test/v", "--browser", "none", "--section", "0-15")
+        rc, out = self.w.taneko("fetch", "p", "--sections", "--chunk", "5")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.missing(self.w.projects / "p" / "p.mkv", "v.mp4", 0, 14.8, "a"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

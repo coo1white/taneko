@@ -238,9 +238,11 @@ def assemble(out, chunks, seed=None, workdir=None, log=print):
             for n, it in enumerate(items):
                 part = workdir / ("_%s%d.%s" % (kind, n, "mkv" if kind == "v" else "mka"))
                 _split(it["src"], part, kind, workdir, it["in"])
-                f.write("file '%s'\ninpoint %.6f\n" % (str(part.resolve()).replace("\\", "/").replace("'", r"'\''"), it["in"]))
+                # 声音从 -0.02 秒开始时（AAC 常这样），mka 会把它整个挪到 0
+                late = audio_packets(part)[0][0] - audio_packets(it["src"])[0][0] if kind == "a" and it["in"] < 0 else 0
+                f.write("file '%s'\ninpoint %.6f\n" % (str(part.resolve()).replace("\\", "/").replace("'", r"'\''"), it["in"] + late))
                 if kind in it:
-                    end = _decode_time(part, it["v"]) if kind == "v" else it["a"] - 0.003     # 抽音频时时间会差 1 毫秒，不留一点余量会多出一个包
+                    end = _decode_time(part, it["v"]) if kind == "v" else it["a"] + late - 0.003     # 抽音频时时间会差 1 毫秒，不留一点余量会多出一个包
                     f.write("outpoint %.6f\nduration %.6f\n" % (end, it["dur"]))
         lists += ["-f", "concat", "-safe", "0", "-i", str(lst)]
     maps = ["-map", "0:v"] + (["-map", "1:a"] if audio else [])
