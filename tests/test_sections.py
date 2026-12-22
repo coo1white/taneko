@@ -80,5 +80,40 @@ class Chunk(Case, unittest.TestCase):
             self.assertEqual(r.returncode, 1)
 
 
+class Stop(Case, unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "Windows 上没法只给子进程组发 Ctrl+C")
+    def test_ctrl_c_stops_now(self):
+        self.world("10-100")
+        self.w.extra = {"sleep": 1.5}
+        p = self.w.start("fetch", "p", "--sections", "--chunk", "30", start_new_session=True)
+        try:
+            while p.poll() is None and len(self.w.calls()) < 3:      # 试探、第 0 片；第 0 片下完，正在下第 1 片
+                time.sleep(0.05)
+            time.sleep(0.5)
+            t = time.time()
+            os.killpg(p.pid, signal.SIGINT)     # 终端里按 Ctrl+C：整个进程组都收到
+            out, _ = p.communicate(timeout=30)
+        finally:
+            if p.poll() is None:
+                os.killpg(p.pid, signal.SIGKILL)
+        self.assertLess(time.time() - t, 2, out)
+        self.assertEqual(p.returncode, 130, out)
+        self.assertEqual(len(self.w.calls()), 3, "停下之后不能再下新的片")
+        self.w.extra = {}
+        self.assertIn("共 3 片，已完成 1 片", self.fetch("--chunk", "30"))
+
+
+class Again(Case, unittest.TestCase):
+    def test_one_bad_piece_keeps_the_others(self):
+        self.world("10-100")
+        self.w.extra = {"fail_from": [40]}
+        t = time.time()
+        self.assertIn("还有 1 片没下成功（第 1 片）", self.fetch("--chunk", "30", "--jobs", "2", "--retries", "1", rc=1))
+        self.assertLess(time.time() - t, 5, "最后一次失败之后不用再等")
+        self.w.extra, n = {}, len(self.w.calls())
+        self.fetch("--chunk", "30", "--jobs", "2")
+        self.assertEqual(len(self.w.calls()) - n, 1)      # 只补缺的那一片
+
+
 if __name__ == "__main__":
     unittest.main()

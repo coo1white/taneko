@@ -86,9 +86,11 @@ def _probe(j, a0: float) -> float:
 
 def _download(j, plan: list, pending: list) -> None:
     """下载缺的片；每片失败自动重试，还失败就停下，已完成的不会丢。"""
-    lock, failed = threading.Lock(), []
+    lock, failed, stop = threading.Lock(), [], threading.Event()
 
     def work(p):
+        if stop.is_set():
+            return
         for attempt in range(1, j.a.retries + 1):
             t0 = time.time()
             with lock:
@@ -100,12 +102,19 @@ def _download(j, plan: list, pending: list) -> None:
             if ok:
                 return
             p["file"].unlink(missing_ok=True)
-            time.sleep(5 * attempt)
+            if attempt == j.a.retries or stop.wait(5 * attempt):    # 按了 Ctrl+C 就不再重试
+                break
         failed.append(p["i"])
 
-    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import ThreadPoolExecutor, wait
     with ThreadPoolExecutor(max_workers=max(1, j.a.jobs)) as ex:
-        list(ex.map(work, pending))
+        jobs = [ex.submit(work, p) for p in pending]
+        try:
+            while wait(jobs, 0.5).not_done:     # 隔一会儿醒一次：Windows 上一直等着会收不到 Ctrl+C
+                pass
+        finally:
+            stop.set()
+        [f.result() for f in jobs]
     if failed:
         die("还有 %d 片没下成功（第 %s 片）。已完成的不会丢，重跑同一条命令会接着补。" % (len(failed), "、".join(map(str, sorted(failed)))))
 
