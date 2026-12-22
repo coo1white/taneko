@@ -73,6 +73,31 @@ class Again(test_done.Base, unittest.TestCase):
         self.assertFalse(self.out.exists())
         self.assertTrue((self.d / "p.taneko-140.m4a").exists())
 
+    def test_half_files_of_an_old_version(self):
+        """旧版（0.1.2 及以前）先写后核对，登录网页会混进文件，后来接着下完，看起来是好的：旧版留下的 r_、h_ 一律不用，移开。"""
+        self.init("--section", "4-14", secs=40)
+        parts, bad = self.d / "_parts", b"<html>login</html>" * 999
+        (parts / "h_x_4-14.mp4.segs").mkdir(parents=True)
+        fid = self.w.info["format_id"]
+        for f in ("r_%s_4-14.mp4" % fid, "r_%s_4-14.mp4.json" % fid, "h_x_4-14.mp4.segs/000001", "p000_0-600.mkv"):
+            (parts / f).write_bytes(bad)
+        self.assertIn("旧版", self.ok("run", "p"))
+        self.assertEqual(self.state(), "done")
+        self.assertEqual(sorted(f.name for f in (self.d / "_old1").iterdir()), ["h_x_4-14.mp4.segs", "r_%s_4-14.mp4" % fid, "r_%s_4-14.mp4.json" % fid])
+
+    def test_half_files_of_this_version_are_used(self):
+        self.init("--section", "4-14", secs=40)
+        self.w.server.fault = lambda path, n: "cut:100" if n > 1 else None
+        self.assertEqual(self.w.taneko("run", "p")[0], 1)
+        for broken in (False, True):        # 记录写坏了（断电）也不算旧版
+            if broken:
+                (self.d / "_fetch.json").write_text("{", "utf-8")
+            self.w.server.fault = None if broken else self.w.server.fault
+            rc, out = self.w.taneko("run", "p")
+            self.assertEqual(rc, 0 if broken else 1, out)
+            self.assertNotIn("旧版", out)
+        self.assertIn("接着上次下", out)
+
 
 if __name__ == "__main__":
     unittest.main()

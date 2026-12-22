@@ -328,6 +328,8 @@ def _locked(j: _Job, a) -> None:
         _set_aside(j, [j.parts], "重新下载")     # 上次 --keep 留下的，或没通过检查的；上次没下完的 --force 接着下
     elif r.get("finished") is False and any(j.parts.glob("force*")):
         a.force = True      # 上次的 --force 没下完：原来的成品还在，接着下
+    elif not rec.exists() and (old := [*j.parts.glob("r_*"), *j.parts.glob("h_*")]):      # 0.1.2 及以前先写后核对，坏了认不出
+        _set_aside(j, old, "旧版 Taneko 下的半成品里可能混进了登录网页之类，不接着用，重新下")
     if a.force or r.get("want") != j.want or other or not j.out.exists():
         _save(j.d, j.want, False, fmt=j.fmt)
     try:
