@@ -110,6 +110,16 @@ class Cookies(unittest.TestCase):
         c = "sid=1; Domain=a.example.test; Path=/; Secure=\"\"; Domain=.example.test; Path=/"
         self.assertEqual(self.sent("http://a.example.test/f", c), "sid=1; Secure=")
 
+    def test_a_semicolon_in_the_path(self):
+        """没写 Path 的 cookie，路径取自当时的网址，可以是 /app;js=1 这样。yt-dlp 照原样写出来，不加引号：
+        路径不能断在分号那里，否则后面的 Secure 会丢掉，cookie 发到别的路径，还走 http。"""
+        for path in ("/app;js=1", "/app;", "/app;Secure"):
+            c = "m=1; Domain=a.example.test; Path=%s; Secure; Expires=4000000000; n=2; Domain=a.example.test; Path=/" % path
+            for url, want in ((A + path + "/f", "m=1; n=2"), (A + "/app/f", "n=2"), ("http://a.example.test/app/f", "n=2"),
+                              ("http://a.example.test" + path + "/f", "n=2")):
+                with self.subTest(url):
+                    self.assertEqual(self.sent(url, c), want)
+
     def test_expired_while_downloading(self):
         c = "old=1; Domain=a.example.test; Path=/; Expires=%d; new=1; Domain=a.example.test; Path=/; Secure; Expires=4000000000"
         with mock.patch("time.time", lambda: 2000000000):

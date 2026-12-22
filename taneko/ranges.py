@@ -17,13 +17,12 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-CHUNK = 10 * 1024 * 1024
-HEAD = 1024 * 1024
+CHUNK, HEAD = 10 * 1024 * 1024, 1024 * 1024
 REFUSED_WAITS = (2, 5, 10, 20)   # YouTube 新给的地址常常先回 403，等几秒就能读（2026-11-16 在 Windows 上实测）
 WHY = {404: "：地址失效了，或者文件被删了", 410: "：地址失效了，或者文件被删了", 416: "：要的位置超出了文件", 429: "：请求太多，被限速了，过一会儿再试", 503: "：服务器忙，过一会儿再试"}
 
 # yt-dlp 写一个 cookie 的固定顺序。按顺序认，名字恰好叫 Domain、Path 的 cookie 才不会改掉前一个的范围
-_COOKIE = re.compile(r'(?:^|; )([^=;]+)=("(?:[^"\\]|\\.)*"|[^;]*)(?:; Domain=([^;]+))?(?:; Path=([^;]*))?(; Secure(?=;|$))?(?:; Expires=(\d+)(?=;|$))?')
+_COOKIE = re.compile(r'(?:^|; )([^=;]+)=("(?:[^"\\]|\\.)*"|[^;]*)(?:; Domain=([^;]+))?(?:; Path=((?:[^;]|;(?! ))*))?(; Secure(?=;|$))?(?:; Expires=(\d+)(?=;|$))?')
 
 
 class NoIndex(Exception):
@@ -52,8 +51,7 @@ class NotServed(OSError):
 
 
 class _Login(urllib.request.HTTPCookieProcessor, urllib.request.HTTPRedirectHandler):
-    """登录信息只给它所属的网站，跳转之后重新判断。请求头里的 Cookie（旧的 yt-dlp 这样写）没说属于谁，不发。
-    Authorization 只给原来的网站，从 http 换成 https 也算（和 yt-dlp 一样）；代理的密码只给代理。"""
+    """登录信息只给它所属的网站，跳转之后重新判断。请求头里的 Cookie（旧的 yt-dlp 这样写）没说属于谁，不发。Authorization 只给原来的网站，从 http 换成 https 也算（和 yt-dlp 一样）；代理的密码只给代理。"""
     def http_request(self, req):
         req.remove_header("Cookie")
         return super().http_request(req)
@@ -69,10 +67,8 @@ class _Login(urllib.request.HTTPCookieProcessor, urllib.request.HTTPRedirectHand
 
 
 def opener(cookies=None):
-    """发请求用的 opener，见 _Login。一个文件（或一个播放列表）建一次就够，不要每次请求都建。
-    cookies：yt-dlp 为这个格式给的登录信息，写成“名=值; Domain=…; Path=…; Secure; 名=值; …”，按域名、路径、Secure 决定带不带。"""
-    own = http.cookiejar.DefaultCookiePolicy        # 域名前没有点的 cookie 只给那一台主机，不给它的子域名（和浏览器一样）
-    jar = http.cookiejar.CookieJar(own(strict_ns_domain=own.DomainStrictNonDomain))
+    """发请求用的 opener，见 _Login。一个文件（或一个播放列表）建一次就够，不要每次请求都建。cookies：yt-dlp 为这个格式给的登录信息，写成“名=值; Domain=…; Path=…; Secure; 名=值; …”，按域名、路径、Secure 决定带不带。"""
+    jar = http.cookiejar.CookieJar(http.cookiejar.DefaultCookiePolicy(strict_ns_domain=2))     # 2：域名前没有点的只给那一台主机，不给子域名（和浏览器一样）
     for name, value, dom, path, secure, until in _COOKIE.findall(cookies or ""):
         value = http.cookies.SimpleCookie().value_decode(value)[0]
         if dom and re.fullmatch(r"[ -~\xa0-\xff]*", name + value):   # 没写域名的会发给所有网站；换行、中文等写不进请求头。都不带
@@ -89,15 +85,13 @@ def plain_errors():
     except urllib.error.HTTPError as e:
         if e.code == 403:
             raise Refused("服务器拒绝了这个地址（HTTP 403）") from e
-        bad = NotServed if 400 <= e.code < 500 and e.code not in (408, 429) else OSError
-        raise bad("服务器返回 HTTP %d%s" % (e.code, WHY.get(e.code, ""))) from e
+        raise (NotServed if 400 <= e.code < 500 and e.code not in (408, 429) else OSError)("服务器返回 HTTP %d%s" % (e.code, WHY.get(e.code, ""))) from e
     except http.client.HTTPException as e:
         raise OSError("连接断在半路，或者回应看不懂（%s）" % type(e).__name__) from e
 
 
 def getter(url: str, headers=None, timeout=60, cookies=None):
-    """返回 get(a, b, sink=None)：读字节 a..b（含两端）。给了 sink 就边收边交给它（每次最多 64 KiB），否则返回全部字节。
-    读过一次后，get.total 是服务器报的文件总大小（没报则为 None）。"""
+    """返回 get(a, b, sink=None)：读字节 a..b（含两端）。给了 sink 就边收边交给它（每次最多 64 KiB），否则返回全部字节。读过一次后，get.total 是服务器报的文件总大小（没报则为 None）。"""
     def get(a, b, sink=None):
         h, data, n, want = dict(headers or {}, Range="bytes=%d-%d" % (a, b)), [], 0, b - a + 1
         with plain_errors(), web.open(urllib.request.Request(ascii_url(url), headers=h), timeout=timeout) as r:
