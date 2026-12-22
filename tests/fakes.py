@@ -77,6 +77,7 @@ if "--download-sections" in a:                   # 截一片：和真的一样�
 src = pathlib.Path(plan["source"]); n = src.stat().st_size     # 整条
 if plan.get("nothing"):                          # 已经下过了，什么都不做
     sys.exit(0)
+print("SIZES %d" % n, flush=True)
 part = out.with_suffix(".mp4.part")              # 和真的一样：只看文件名，有 .part 就从它的末尾接着下
 data = (part.read_bytes() if part.exists() else b"")
 rec = out.with_suffix(".mp4.ytdl")
@@ -89,14 +90,14 @@ if plan.get("frags"):                            # 一片一片下（每片这�
     rec.unlink(missing_ok=True)
 elif part.exists() and len(data) >= n:           # 已经下满了还没改名：真的 yt-dlp 每次都这样
     sys.exit("ERROR: unable to download video data: HTTP Error 416: Range Not Satisfiable")
-data += src.read_bytes()[len(data):]
+else:
+    data += src.read_bytes()[len(data):]
 if len(data) != n:
-    sys.exit("同样的内容接了两遍")
+    sys.exit("内容接了两遍，或者少了")
 if plan.get("stop_at"):                          # 下到这么多字节时被停掉
     part.write_bytes(data[:plan["stop_at"]]); sys.exit(1)
 if part.exists():
     part.unlink(); src = part.with_suffix(""); src.write_bytes(data)
-print("SIZES %d" % n, flush=True)
 print("GOT %d x" % n, flush=True)
 time.sleep(plan.get("slow", 0))                  # 整条：下得慢
 rc = subprocess.call(["ffmpeg", "-v", "error", "-y", "-nostdin", "-i", str(src), "-c", "copy", str(out)])

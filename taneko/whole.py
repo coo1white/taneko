@@ -31,17 +31,24 @@ def _mend(parts) -> None:
             f.unlink()
         elif old is None:       # 全接完了，只差改名：写上“都有了”，不然会从第一片起再接一遍。不分片的文件，yt-dlp 不看这个记录
             rec.write_text(SKIP, "utf-8")
-        elif old == SKIP:       # 写过了文件还在，说明是不分片的：去掉一个字节，其实已经下满的才不会报 416
-            os.truncate(f, max(0, f.stat().st_size - 1))
         elif not old.endswith("}"):         # 记录没写完（例如硬盘满了），不知道接到哪了
             print("%s 的下载记录坏了，这个文件从头下" % f.stem)
             f.unlink()
             rec.unlink()
 
 
-def _until_full(p, d: Path):
-    """硬盘快满时先停下：真写满的话，yt-dlp 会把只写了一半的一片当成写好了，重跑后视频中间缺一截。"""
+def _shorten(parts) -> None:
+    """yt-dlp 已经开始下，写着“都有了”的文件却还在：是不分片的。去掉一个字节，其实已经下满的，下次才不会又报 416。"""
+    for f in parts:
+        rec = f.with_suffix(".ytdl")
+        if rec.exists() and rec.read_text("utf-8", "replace") == SKIP:
+            os.truncate(f, max(0, f.stat().st_size - 1))
+
+
+def _until_full(p, d: Path, began: list):
+    """硬盘快满时先停下：真写满的话，yt-dlp 会把只写了一半的一片当成写好了，重跑后视频中间缺一截。开始下了就在 began 里记一笔。"""
     for line in p.stdout:
+        began += [1] * line.startswith("SIZES")
         yield line
         if shutil.disk_usage(d).free < 100 << 20:
             p.terminate()
@@ -59,16 +66,18 @@ def _download(j) -> None:
         if ".temp." in f.name or not ok(f, {}):
             f.unlink()
     had = set(j.d.glob(mine + ".mkv"))      # 上次下完了，还没改名就被停掉
-    _mend(j.d.glob((mine if tag else glob.escape(j.name) + ".f*") + ".part"))
+    parts, began = (mine if tag else glob.escape(j.name) + ".f*") + ".part", []
+    _mend(j.d.glob(parts))
     p = subprocess.Popen(j.ytdlp + ["--progress", "--newline"] + j.cookies + j.conn + [
         "-f", j.fmt, "--merge-output-format", "mkv", "--remux-video", "mkv", "--no-simulate", "--abort-on-unavailable-fragments",
         "-O", "before_dl:SIZES %(filesize,filesize_approx)d",
         "--progress-template", "download:GOT %(progress.downloaded_bytes)s %(info.format_id)s",
         "-P", ".", "-o", j.name.replace("%", "%%").replace("$", "%(_|$)s") + tag + ".%(ext)s", j.url],
         cwd=j.d, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
-    rc = progress.from_ytdlp(_until_full(p, j.d))
+    rc = progress.from_ytdlp(_until_full(p, j.d, began))
     rc = p.wait() or rc
     if rc != 0:
+        _shorten(j.d.glob(parts) if began else [])
         die("下载没有完成（退出码 %s），原因看上面 yt-dlp 的报错。重跑同一条命令会接着下。" % rc)
     got = (set(j.d.glob(mine + ".mkv")) - had) or had
     if not got and not j.out.exists():

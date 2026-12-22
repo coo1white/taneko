@@ -29,6 +29,15 @@ class Leftovers(test_done.Base, unittest.TestCase):
         self.w.extra = {"frags": 5000}
         self.finished()
 
+    def test_all_pieces_there_and_no_network_for_a_while(self):
+        """全接完还没改名，之后断网重跑了几次：以前每次都会从末尾去掉一个字节，最后那一下是坏的，还说通过。"""
+        self.left()
+        self.w.extra = {"rc": 1}
+        for _ in range(3):
+            self.w.taneko("run", "p")
+        self.w.extra = {"frags": 5000}
+        self.finished()
+
     def test_old_version_names(self):
         """旧版本留下的 p.f18.mp4.part 也一样。"""
         self.left(name="p.f18.mp4")
