@@ -103,20 +103,14 @@ class Chunk(Case, unittest.TestCase):
     def test_sound_starts_with_the_picture(self):
         """视频和声音是两个文件（网站通常这样）时，开头不能有几秒没声音。"""
         for name in ("v.mp4", "v.mkv"):
-            self.world("11-30")
+            self.world("13-30")             # 关键帧在 12.5 秒，不在整秒上
             self.w.source, sound = self.w.files / name, self.w.files / "a.m4a"
             for f, s in ((self.w.source, "v"), (sound, "a")):
                 subprocess.run(FF + ["-i", str(SRC), "-map", "0:" + s, "-c", "copy", str(f)], check=True)
             self.w.extra = {"audio": [str(sound)]}
-            self.w.source, _ = self.shift(self.w.source, 0.4), sound      # 关键帧不在整秒上
             self.fetch()
             v, a = stitch.video_packets(self.out)[0][0], stitch.audio_packets(self.out)[0][0]
             self.assertLess(a - v, 0.3, name)
-
-    def shift(self, f, secs):
-        out = f.with_name("s_" + f.name)
-        subprocess.run(FF + ["-itsoffset", str(secs), "-i", str(f), "-c", "copy", str(out)], check=True)
-        return out
 
 
 class Stop(Case, unittest.TestCase):
@@ -194,6 +188,7 @@ class Again(Case, unittest.TestCase):
         self.world("10-40")
         self.fetch()
         self.assertIn("已经存在且完整", self.fetch())
+        self.assertFalse(self.parts.exists())
         self.assertIn("已完成", self.w.taneko("status")[1])
 
     def test_short_piece_has_a_way_out(self):
