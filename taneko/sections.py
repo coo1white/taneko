@@ -63,12 +63,14 @@ def keep_old(old: Path, out: Path) -> None:
 def _plan(j, w0: float, w1: float, seed: Path):
     """已有的成品或半截文件，以及分片计划。返回 (plan, use_seed)；成品已完整时返回 (None, False)。"""
     expected = w1 - w0
-    old = seed if seed.exists() else j.out if j.out.exists() else None
-    if old == j.out and stitch.duration_ok(stitch.video_duration(old) or 0.0, expected):
-        if not j.a.force:
-            print("%s 已经存在且完整：%s" % (old.name, stitch.verify(old, expected_s=expected)[1]))
-            return None, False
-        old = None              # --force：原来的成品先留着，新的检查通过了才换掉
+    full = j.out.exists() and stitch.duration_ok(stitch.video_duration(j.out) or 0.0, expected)
+    if full and not j.a.force:
+        print("%s 已经存在且完整：%s" % (j.out.name, stitch.verify(j.out, expected_s=expected)[1]))
+        return None, False
+    if seed.exists() and j.out.exists() and not full:       # 已经收了一个半截文件，用户又放进来一个
+        keep_old(j.out, j.out)
+    # --force：原来完整的成品先留着，新的检查通过了才换掉
+    old = seed if seed.exists() else j.out if j.out.exists() and not full else None
     pk = stitch.video_packets(old) if old and not (j.a.no_seed or j.a.force) else []
     seed_dur = pk[-1][0] - pk[0][0] if pk else 0
     use_seed = seed_dur > 30

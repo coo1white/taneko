@@ -41,7 +41,7 @@ def playlist(text: str, base: str, a: float = 0.0, b: float = float("inf"), near
     if "#EXT-X-ENDLIST" not in text:
         raise NoIndex("播放列表还没结束（可能是直播）")
     init, key, dur, t, segs, used, why, tag, joins = None, False, None, 0.0, [], [], "", False, [] if joins is None else joins
-    for line in (l.strip() for l in text.splitlines()):
+    for line in (l.strip() for l in text.split("\n")):
         if line.startswith(("#EXT-X-BYTERANGE", "#EXT-X-MAP")) and "BYTERANGE" in line:
             why = "分片按字节范围存放，暂不支持"
         tag = tag or line == "#EXT-X-DISCONTINUITY"
