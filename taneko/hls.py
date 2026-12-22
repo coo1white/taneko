@@ -23,6 +23,8 @@ def opener(headers=None, timeout=60):
         with ranges.plain_errors(), urllib.request.urlopen(urllib.request.Request(ascii_url(url), headers=dict(headers or {})), timeout=timeout) as r:
             fetch.url = r.url       # 可能被转到了别的地址：播放列表里的相对地址要从转到的地址算
             data = r.read()
+            if not data:        # 当成下好的话，成品里这几秒是空的，检查还会以为源视频就这样
+                raise OSError("服务器给的内容是空的；一直这样的话，加 --sections 试试")
             if data[:1] == b"<":
                 raise OSError("服务器给的是一个网页，不是视频，可能要重新登录")
             return data
