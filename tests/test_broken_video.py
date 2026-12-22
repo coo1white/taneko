@@ -109,6 +109,15 @@ class Broken(unittest.TestCase):
             self.assertIn("接过别的内容", out)
             (self.w.projects / "p").rename(self.w.projects / ("p" + kind + str(skip) + "".join(opts)))
 
+    def test_a_pause_far_from_the_ad_is_the_videos_own(self):
+        """第 8 秒接过别的内容，时间是连着的；画面自己在 18 到 21 秒停住。以前因为接过别的内容，一律说没通过。"""
+        a = self.encode("x", extra=["-pix_fmt", "yuv420p", "-vf", "select='lt(t,18)+gt(t,21)'", "-fps_mode", "vfr"]).split("#EXTINF")
+        self.write("#EXTINF".join(a[:5]) + "#EXT-X-DISCONTINUITY\n#EXTINF" + "#EXTINF".join(a[5:]))
+        for i, opts in enumerate(((), ("--sections",))):
+            rc, out, _ = self.fetch("4-24", *opts)
+            self.assertEqual(rc, 0, out)
+            (self.w.projects / "p").rename(self.w.projects / ("p%d" % i))
+
     def test_clock_starts_again_halfway(self):
         """中间插了一段时间从 0 算的（广告）：分段下载会把它的几十帧挤在同一瞬间。"""
         a, b = self.encode("x"), self.encode("y", secs=4)

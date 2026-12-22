@@ -46,6 +46,11 @@ SPLICED = "视频中途接过别的内容（例如广告），时间接不上。
 NO_SEED = "重跑时用 fetch 命令加 --no-seed，就不用旧文件，从头下这一段（旧文件会改名留着）。"
 
 
+def jumped(j, a: float, b: float) -> bool:
+    """视频的 a～b 秒是空的：是不是因为这里接过别的内容，分片里的时间跳了。播放列表写的时长不太准，越往后放得越宽。"""
+    return b - a > 1 and any(abs(a - t) < 3 + t / 50 for ts in j.joins for t in ts)
+
+
 def keep_old(old: Path, out: Path) -> None:
     """这次没用上的旧半截文件改名留着，不删。"""
     bak = out.with_name(out.name + ".old")
@@ -154,7 +159,7 @@ def _own(j, plan: list, zero: float):
 
     def own(kind, a, b):
         j.hls is None and j.look()      # 这次没有下新的片，还没看过播放列表
-        if any(j.joins) and b - a > 1:      # 接过别的内容（例如广告）：是分片里的时间跳了，不是源视频自己停顿
+        if jumped(j, a + zero, b + zero):       # 不是源视频自己停顿
             return False
         a, b = a + zero, min(a + 20, b) + zero
         if a > plan[-1]["b"] - 0.1:     # 要的那一段之后：低帧率时最后几帧会超出去一两秒，没有声音是对的

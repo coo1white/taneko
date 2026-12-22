@@ -287,7 +287,7 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
     src = {"v": [t - off(vids[0]) for t, _ in pk], "a": [t - off(p) for p in (auds or vids)[:1] for t, _ in stitch.audio_packets(p)]}
     head = (stitch.video_packets(tmp) or stitch.audio_packets(tmp) or [(0, 0)])[0][0] + cut
     k0 = min([t - off(vids[0]) for t, key in pk if key] or [k0], key=lambda t: abs(t - head))     # 实际从哪个关键帧开始：可能比要的早一两个
-    own = lambda kind, a, b: a + k0 > w1 - 0.1 or not (any(j.joins) and b - a > 1) and not any(a + 0.03 < t - k0 < b - 0.03 for t in src[kind])  # noqa: E731    下好的文件里这几秒也是空的
+    own = lambda kind, a, b: a + k0 > w1 - 0.1 or not sections.jumped(j, a + k0, b + k0) and not any(a + 0.03 < t - k0 < b - 0.03 for t in src[kind])  # noqa: E731    下好的文件里这几秒也是空的
     ok, msg = stitch.verify(tmp, expected_s=w1 - min(k0, w0), need_audio=bool(auds), need_video=any(v for _, v in files), own=own)
     print("检查结果：" + msg)
     end = max(src["v"][-1:] + src["a"][-1:])        # 下到的内容在哪一秒结束；画面停住不动时看声音
