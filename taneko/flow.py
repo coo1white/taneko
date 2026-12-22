@@ -32,7 +32,7 @@ def defaults(st: core.Stage, name: str, jobs: int, connections=None) -> argparse
     return a
 
 
-def run(name: str, jobs: int = 1, connections=None) -> int:
+def run(name: str, jobs: int = 1, connections=None) -> None:
     d = project.project_dir(name)
     for st in STAGES.values():
         if st.done(d, project.load_meta(d)):
@@ -43,7 +43,6 @@ def run(name: str, jobs: int = 1, connections=None) -> int:
         if not st.done(d, project.load_meta(d)):
             core.die("阶段“%s”跑完了但结果没通过检查，请看上面的输出" % st.label)
     print("\n全部完成。")
-    return core.EXIT_OK
 
 
 def status(name=None, as_json=False) -> None:

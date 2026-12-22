@@ -31,10 +31,8 @@ def _version(cmd: list):
 
 def checks(platform: str = sys.platform) -> list:
     """[(是否必须, 名字, 通过与否, 说明)]。"""
-    out = []
     py = sys.version_info
-    out.append((True, "Python", py >= (3, 11), "%d.%d.%d" % py[:3] if py >= (3, 11) else
-                "%d.%d，需要 3.11 或更新（推荐 3.12）" % py[:2]))
+    out = [(True, "Python", py >= (3, 11), "%d.%d.%d" % py[:3] + "，需要 3.11 或更新（推荐 3.12）" * (py < (3, 11)))]
     for exe, ver, tool in (("ffmpeg", "-version", "ffmpeg"), ("ffprobe", "-version", "ffmpeg"), ("deno", "--version", "deno")):
         p = shutil.which(exe)
         v = _version([p, ver]) if p else None
