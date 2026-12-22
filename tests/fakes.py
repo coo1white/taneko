@@ -27,13 +27,13 @@ if "taneko.core" in sys.modules:
     raise RuntimeError("要先 import fakes，再 import taneko")
 os.environ["TANEKO_ROOT"], os.environ["TANEKO_PROJECTS"] = str(MADE), str(MADE / "projects")
 
-# 假 yt-dlp：装成 `python -m yt_dlp`。行为由 FAKE_DIR/plan.json 决定，每次调用的参数追加到 FAKE_DIR/calls.jsonl
+# 假 yt-dlp：装成 `python -m yt_dlp`。行为由 FAKE_DIR/plan.json 决定，每次调用的参数写到 FAKE_DIR/calls 里的一个文件
 YTDLP = r'''
 import json, ntpath, os, pathlib, shutil, subprocess, sys, time
 base = pathlib.Path(os.environ["FAKE_DIR"]); a = sys.argv[1:]
-with open(base / "calls.jsonl", "a+", encoding="utf-8") as f:
-    f.write(json.dumps(a) + "\n")
-    f.seek(0); nth = len(f.readlines())          # 这是第几次被调用
+(base / "calls").mkdir(exist_ok=True)            # 一次一个文件：同时下两片时，写同一个文件会互相盖掉（Windows）
+(base / "calls" / ("%020d-%d.json" % (time.time_ns(), os.getpid()))).write_text(json.dumps(a), "utf-8")
+nth = len(list((base / "calls").iterdir()))      # 这是第几次被调用
 plan = json.loads((base / "plan.json").read_text("utf-8"))
 if "--version" in a:
     print("2026.10.26"); sys.exit(0)
@@ -252,5 +252,4 @@ class World:
 
     def calls(self) -> list:
         """假 yt-dlp 每次被调用时的参数。"""
-        p = self.dir / "calls.jsonl"
-        return [json.loads(x) for x in p.read_text("utf-8").splitlines()] if p.exists() else []
+        return [json.loads(p.read_text("utf-8")) for p in sorted(self.dir.glob("calls/*.json"))]

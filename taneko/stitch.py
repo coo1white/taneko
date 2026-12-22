@@ -103,8 +103,9 @@ def align(seed, chunk0, tail_s=12.0, head_s=45.0):
 
 
 def audio_packets(path):
-    """返回按时间排序的 [(pts秒, 时长秒)]（只看第一条音频流）；没有音频就是 []。"""
-    pk = [(_num(a[0]), len(a) > 1 and _num(a[1]) or 0.0) for a in _probe(path, "packet=pts_time,duration_time", "a:0")]
+    """返回按时间排序的 [(pts秒, 时长秒)]（只看第一条音频流）；没有音频就是 []。
+    mp4 把一段空白记成前一个包很长，有的版本的 ffmpeg 换封装时照抄：真的一包声音不到 0.2 秒，多的是空白。"""
+    pk = [(_num(a[0]), min(len(a) > 1 and _num(a[1]) or 0.0, 0.2)) for a in _probe(path, "packet=pts_time,duration_time", "a:0")]
     return sorted(p for p in pk if p[0] is not None)
 
 

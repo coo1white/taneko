@@ -197,7 +197,8 @@ class EveryFrame(unittest.TestCase):
         (d / "p.mkv").unlink()
         (d / "_fetch.json").write_text((d / "_fetch.json").read_text("utf-8").replace("true", "false"), "utf-8")
         half = d / "_parts" / "half.mkv"
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-copyts", "-i", "p0_4-14.mkv", "-c", "copy", "-to", "12", half.name], check=True, cwd=half.parent)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-copyts", "-i", "p0_4-14.mkv", "-c", "copy",
+                        "-bsf:v", "noise=drop=gt(pts*tb\\,12)", "-bsf:a", "noise=drop=gt(pts*tb\\,12)", half.name], check=True, cwd=half.parent)
         half.replace(half.with_name("p0_4-14.mkv"))
         rc, out = self.w.taneko(*again)
         self.assertEqual(rc, 1, out)

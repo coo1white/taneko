@@ -37,7 +37,7 @@ class Killed(test_done.Base, unittest.TestCase):
             time.sleep(0.2 + 0.1 * i)
             try:
                 os.killpg(p.pid, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):       # 已经跑完了；macOS 这时说没有权限
                 pass
             p.wait(); p.stdout.close()
         self.ok("run", "p")

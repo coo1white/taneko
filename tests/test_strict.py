@@ -66,6 +66,15 @@ class Strict(Base, unittest.TestCase):
         self.start("--section", "6-24")
         self.assertIn("源视频", self.ok("run", "p"))
 
+    def test_silence_is_not_a_long_packet(self):
+        """mp4 把 3 秒没有声音记成前一个包长 3 秒：照样要看得出是空白。"""
+        rows = [["%.2f" % (i / 50), "0.02"] for i in range(1500) if not 600 < i < 750]
+        rows[600][1] = "3.00"
+        with mock.patch.object(stitch, "_probe", lambda path, show, stream="": rows if stream == "a:0" else []):
+            ok, msg = stitch.verify("x", need_video=False)
+        self.assertFalse(ok, msg)
+        self.assertIn("音频有 1 处没声音的空白", msg)
+
     def test_sound_ends_early_in_the_source(self):
         self.src("v.mp4", "-an"); self.src("a.m4a", "-vn", a="atrim=0:20")
         self.two("v.mp4", "a.m4a")
