@@ -28,7 +28,7 @@ os.environ["TANEKO_ROOT"], os.environ["TANEKO_PROJECTS"] = str(MADE), str(MADE /
 
 # 假 yt-dlp：装成 `python -m yt_dlp`。行为由 FAKE_DIR/plan.json 决定，每次调用的参数追加到 FAKE_DIR/calls.jsonl
 YTDLP = r'''
-import json, os, pathlib, shutil, subprocess, sys, time
+import json, ntpath, os, pathlib, shutil, subprocess, sys, time
 base = pathlib.Path(os.environ["FAKE_DIR"]); a = sys.argv[1:]
 with open(base / "calls.jsonl", "a", encoding="utf-8") as f:
     f.write(json.dumps(a) + "\n")
@@ -55,7 +55,8 @@ if "-j" in a:                                    # 只取信息
 opt = lambda k: a[a.index(k) + 1]
 one = not infos[0].get("requested_formats")      # 画面和声音在一个文件里：不用合并，--merge-output-format 不管它，保持原来的格式
 ext = "mkv" if not one or "--remux-video" in a else infos[0].get("ext", "mp4")
-grow = lambda p: os.path.expandvars(os.path.expanduser(p))      # 和真的一样：-P 和 -o 里的 $HOME、~ 会被换掉
+# 和真的一样：-P 和 -o 里的 $HOME、~ 会被换掉，写成两个的 %% 不动。在哪个系统上都按 Windows 的规矩来（%HOME% 也换）
+grow = lambda p: ntpath.expandvars(os.path.expanduser(p.replace('%%', '%\1%'))).replace('\1', '')
 out = pathlib.Path(grow(opt("-P"))) / grow(opt("-o")).replace("%(ext)s", ext).replace("%%", "\0").replace("%(title)s", "TITLE").replace("%(format_id)s", str(infos[0].get("format_id", "x"))).replace("%(_|$)s", "$").replace("\0", "%")
 out.parent.mkdir(parents=True, exist_ok=True)
 if "--download-sections" in a:                   # 截一片：和真的一样靠 ffmpeg，-copyts 保留绝对时间
