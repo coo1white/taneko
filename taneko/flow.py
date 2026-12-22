@@ -13,22 +13,11 @@ STAGES = {s.name: s for s in (fetch.STAGE,)}
 MARK = {"done": "✓", "next": "→", "todo": "·"}
 
 
-def plan(meta: dict) -> list:
-    return list(STAGES)
-
-
 def snapshot(d: Path, meta: dict) -> list:
     """[(步骤, 状态)]，状态：done / next / todo。第一个没完成的是 next。"""
-    out, found = [], False
-    for name in plan(meta):
-        st = STAGES[name]
-        if st.done(d, meta):
-            out.append((name, "done"))
-        elif not found:
-            out.append((name, "next"))
-            found = True
-        else:
-            out.append((name, "todo"))
+    out = []
+    for name, st in STAGES.items():
+        out.append((name, "done" if st.done(d, meta) else "todo" if "next" in [s for _, s in out] else "next"))
     return out
 
 
@@ -39,18 +28,14 @@ def defaults(st: core.Stage, name: str, jobs: int, connections=None) -> argparse
     if st.args:
         st.args(p)
     a = p.parse_args([name])
-    if hasattr(a, "jobs"):
-        a.jobs = jobs
-    if hasattr(a, "connections"):
-        a.connections = connections
+    a.jobs, a.connections = jobs, connections
     return a
 
 
 def run(name: str, jobs: int = 1, connections=None) -> int:
     d = project.project_dir(name)
-    for step in plan(project.load_meta(d)):
-        st, meta = STAGES[step], project.load_meta(d)
-        if st.done(d, meta):
+    for st in STAGES.values():
+        if st.done(d, project.load_meta(d)):
             print("✓ 跳过（已完成）：" + st.label)
             continue
         print("\n== %s ==" % st.label)

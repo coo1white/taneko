@@ -208,7 +208,7 @@ class Init(unittest.TestCase):
         d = project.project_dir("g3")
         meta = project.load_meta(d)
         self.assertEqual(meta["section"], {"name": "g3", "download": "4:13:00-4:14:00"})
-        self.assertEqual(flow.plan(meta), ["fetch"])
+        self.assertEqual(list(flow.STAGES), ["fetch"])
         self.assertEqual(fetch.expected_duration(meta), 60)
         self.assertNotIn("fetch", meta)   # 浏览器用默认的 firefox
 

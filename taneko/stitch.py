@@ -19,58 +19,46 @@ def _ff(name: str) -> str:
     return p
 
 
+def _probe(path, show: str, stream="") -> list:
+    """用 ffprobe 问文件里的内容，每行一项，每项按逗号分开。打不开的文件就是 []。"""
+    r = subprocess.run([_ff("ffprobe"), "-v", "error"] + ["-select_streams", stream] * bool(stream) + ["-show_entries", show, "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return [x.strip().split(",") for x in r.stdout.splitlines()]
+
+
+def _num(s: str):
+    """读不出（空的或 N/A）就是 None。"""
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
 def video_packets(path):
     """返回按时间排序的 [(pts秒, 是否关键帧)]（只看第一条视频流，不解码，很快）。"""
-    r = subprocess.run([_ff("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries",
-                        "packet=pts_time,flags", "-of", "csv=p=0", str(path)],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
-    pk = []
-    for line in r.stdout.splitlines():
-        a = line.strip().split(",")
-        if len(a) >= 2 and a[0] not in ("", "N/A"):
-            try:
-                pk.append((float(a[0]), "K" in a[1]))
-            except ValueError:
-                pass
-    pk.sort()
-    return pk
+    pk = [(_num(a[0]), "K" in a[1]) for a in _probe(path, "packet=pts_time,flags", "v:0") if len(a) > 1]
+    return sorted(p for p in pk if p[0] is not None)
 
 
 def _decode_time(path, t: float) -> float:
     """显示时间在 t 附近（两片的时间可能差几十毫秒）的关键帧的解码时间，找不到就是 t。
     有 B 帧的视频里它比显示时间早一点，而 ffmpeg 拼接时按解码时间收尾。"""
-    r = subprocess.run([_ff("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,dts_time,flags",
-                        "-of", "csv=p=0", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
-    pk = [x.split(",") for x in r.stdout.split() if "N/A" not in x and "K" in x]
+    pk = [x for x in _probe(path, "packet=pts_time,dts_time,flags", "v:0") if "N/A" not in x and "K" in "".join(x)]
     return min(((abs(float(x[0]) - t), float(x[1]) - 0.001) for x in pk if abs(float(x[0]) - t) < 0.05), default=(0, t))[1]
 
 
 def container_start(path) -> float:
-    r = subprocess.run([_ff("ffprobe"), "-v", "error", "-show_entries", "format=start_time", "-of",
-                        "default=nw=1:nk=1", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
-    try:
-        return float(r.stdout.strip())
-    except ValueError:
-        return 0.0
+    return next((_num(x[0]) or 0.0 for x in _probe(path, "format=start_time")), 0.0)
 
 
 def video_duration(path: Path):
-    exe = shutil.which("ffprobe")
-    if not exe:
-        return None
-    r = subprocess.run([exe, "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(path)],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
-    try:
-        return float(r.stdout.strip())
-    except ValueError:
-        return 0.0
+    return next((_num(x[0]) or 0.0 for x in _probe(path, "format=duration")), 0.0)
 
 
 def kind(path) -> dict:
     """画面的编码和大小、声音的编码和采样率。不一样的不能直接拼在一起。"""
-    r = subprocess.run([_ff("ffprobe"), "-v", "error", "-show_entries", "stream=codec_name,codec_type,width,height,sample_rate,channels",
-                        "-of", "csv=p=0", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
-    return {t: next((x for x in r.stdout.split() if ",%s," % t in x), "") for t in ("video", "audio")}
+    rows = _probe(path, "stream=codec_name,codec_type,width,height,sample_rate,channels")
+    return {t: next((x for x in rows if t in x), []) for t in ("video", "audio")}
 
 
 def frame_period(pk) -> float:
@@ -94,10 +82,6 @@ def grab(path, t_from: float, count: int):
     return frames[:count]
 
 
-def _cost(a: bytes, b: bytes) -> int:
-    return sum(abs(x - y) for x, y in zip(a, b))
-
-
 def align(seed, chunk0, tail_s=12.0, head_s=45.0):
     """找出 seed（相对时间）和 chunk0（绝对时间）的偏移 d：chunk0 的时间 = seed 的时间 + d。"""
     spk = video_packets(seed)
@@ -105,52 +89,27 @@ def align(seed, chunk0, tail_s=12.0, head_s=45.0):
     if not spk or not cpk:
         raise RuntimeError("读不到视频包，文件可能损坏")
     fp = frame_period(spk)
-    seed_end = spk[-1][0]
-    n_a = int(tail_s / fp)
-    n_b = int(head_s / fp)
-    A = grab(seed, seed_end - tail_s, n_a)
-    B = grab(chunk0, cpk[0][0], n_b)
+    A = grab(seed, spk[-1][0] - tail_s, int(tail_s / fp))
+    B = grab(chunk0, cpk[0][0], int(head_s / fp))
     if len(A) < 60 or len(B) < len(A):
         raise RuntimeError("用来对齐的画面太少（种子 %d 帧，新段 %d 帧）" % (len(A), len(B)))
-    step = 10
-    sub = list(range(0, len(A), step))
+
+    def costs(ks, frames):      # 错开 k 帧时，每个像素平均差多少，从小到大
+        return sorted((sum(abs(x - y) for i in frames for x, y in zip(A[i][1], B[k + i][1])) / (len(frames) * 64.0), k) for k in ks)
     maxk = len(B) - len(A)
-    best = []
-    for k in range(0, maxk + 1):
-        c = sum(_cost(A[i][1], B[k + i][1]) for i in sub)
-        best.append((c / (len(sub) * 64.0), k))
-    best.sort()
-    c0, k0 = best[0]
-    others = [c for c, k in best if abs(k - k0) > 15]
-    c1 = others[0] if others else 999
-    # 精修：在 k0 附近逐帧、全部帧比对
-    ref = []
-    for k in range(max(0, k0 - 8), min(maxk, k0 + 8) + 1):
-        c = sum(_cost(A[i][1], B[k + i][1]) for i in range(len(A)))
-        ref.append((c / (len(A) * 64.0), k))
-    ref.sort()
-    cf, kf = ref[0]
+    best = costs(range(maxk + 1), range(0, len(A), 10))     # 先每 10 帧比一帧，再在最像的地方附近逐帧比
+    k0 = best[0][1]
+    c1 = next((c for c, k in best if abs(k - k0) > 15), 999)
+    cf, kf = costs(range(max(0, k0 - 8), min(maxk, k0 + 8) + 1), range(len(A)))[0]
     if cf > 6.0 or c1 < cf * 1.5 + 0.5:
         raise RuntimeError("画面对齐不可靠（最佳差异 %.2f，次佳 %.2f）" % (cf, c1))
-    ds = sorted(B[kf + i][0] - A[i][0] for i in range(len(A)))
-    d = statistics.median(ds)
-    return d, cf, spk, cpk
+    return statistics.median(B[kf + i][0] - A[i][0] for i in range(len(A))), cf, spk
 
 
 def audio_packets(path):
     """返回按时间排序的 [(pts秒, 时长秒)]（只看第一条音频流）；没有音频就是 []。"""
-    r = subprocess.run([_ff("ffprobe"), "-v", "error", "-select_streams", "a:0", "-show_entries",
-                        "packet=pts_time,duration_time", "-of", "csv=p=0", str(path)],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
-    pk = []
-    for line in r.stdout.splitlines():
-        a = line.strip().split(",")
-        try:
-            pk.append((float(a[0]), float(a[1]) if len(a) > 1 and a[1] not in ("", "N/A") else 0.0))
-        except ValueError:
-            pass
-    pk.sort()
-    return pk
+    pk = [(_num(a[0]), len(a) > 1 and _num(a[1]) or 0.0) for a in _probe(path, "packet=pts_time,duration_time", "a:0")]
+    return sorted(p for p in pk if p[0] is not None)
 
 
 def piece_audio(path, first: float):
@@ -204,7 +163,7 @@ def _seams(chunks, seed, log):
     aend = lambda pk: pk[-1][0] + pk[-1][1]  # noqa: E731
     items = []
     if seed:
-        d, cost, spk, _ = align(seed, chunks[0])
+        d, cost, spk = align(seed, chunks[0])
         sapk = audio_packets(seed) if audio else []
         s0 = min(spk[0][0], sapk[0][0]) if sapk else spk[0][0]
         if vfirst[0] - d - s0 < 1 or vfirst[0] - d > spk[-1][0] - 0.2:
