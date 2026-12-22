@@ -72,13 +72,26 @@ if plan.get("nothing"):                          # 已经下过了，什么都�
     sys.exit(0)
 part = out.with_suffix(".mp4.part")              # 和真的一样：只看文件名，有 .part 就从它的末尾接着下
 data = (part.read_bytes() if part.exists() else b"")
+rec = out.with_suffix(".mp4.ytdl")
+if plan.get("frags"):                            # 一片一片下（每片这么多字节）：从记录里写的那一片接着往后接，没有记录或记录坏了就从第一片接
+    try:
+        k = json.loads(rec.read_text())["downloader"]["current_fragment"]["index"]
+    except (OSError, ValueError):
+        k = 0
+    data += src.read_bytes()[k * plan["frags"]:]
+    rec.unlink(missing_ok=True)
+elif part.exists() and len(data) >= n:           # 已经下满了还没改名：真的 yt-dlp 每次都这样
+    sys.exit("ERROR: unable to download video data: HTTP Error 416: Range Not Satisfiable")
 data += src.read_bytes()[len(data):]
+if len(data) != n:
+    sys.exit("同样的内容接了两遍")
 if plan.get("stop_at"):                          # 下到这么多字节时被停掉
     part.write_bytes(data[:plan["stop_at"]]); sys.exit(1)
 if part.exists():
     part.unlink(); src = part.with_suffix(""); src.write_bytes(data)
 print("SIZES %d" % n, flush=True)
 print("GOT %d x" % n, flush=True)
+time.sleep(plan.get("slow", 0))                  # 整条：下得慢
 rc = subprocess.call(["ffmpeg", "-v", "error", "-y", "-nostdin", "-i", str(src), "-c", "copy", str(out)])
 if src.parent == out.parent:
     src.unlink()
@@ -161,7 +174,7 @@ class World:
             "import sys, time\nif any(a.endswith('taneko.py') for a in sys.orig_argv):\n"
             "    time.sleep = lambda s, real=time.sleep: real(min(s, 0.05))\n", "utf-8")
         self.server = Server(self.files)
-        self.info, self.source, self.extra = {}, "", {}     # extra：假 yt-dlp 的 stderr / rc / sleep / fail_from / audio / piece_source / in_list / stop_at / nothing
+        self.info, self.source, self.extra = {}, "", {}     # extra：假 yt-dlp 的 stderr / rc / sleep / fail_from / audio / piece_source / in_list / stop_at / nothing / frags / slow
         self.env = dict(os.environ, FAKE_DIR=str(self.dir), TANEKO_PROJECTS=str(self.projects),
                         PYTHONPATH=str(self.dir / "py"), PYTHONUTF8="1", no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
         self.env.pop("PYTHONUNBUFFERED", None)      # 和用户的终端一样：接到管道时输出先攒着

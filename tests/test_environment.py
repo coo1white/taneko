@@ -90,6 +90,16 @@ class Environment(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertIn("硬盘只剩 3 MiB", out)
 
+    def test_whole_video_stops_before_the_disk_is_full(self):
+        """以前一直下到写满：yt-dlp 把只写了一半的一片记成写好了，腾出地方重跑，中间缺一截还说通过。"""
+        self.video()
+        self.init()
+        self.w.extra = {"slow": 5}
+        with mock.patch("shutil.disk_usage", lambda _: Usage(10**9, 10**9, 90 * 2**20)):
+            rc, out = self.here("run", str(self.w.projects / "p"))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("硬盘只剩 90 MiB", out)
+
     # ---------- 网络 ----------
     def test_no_network_when_asking_ytdlp(self):
         self.init("--section", "10-20")

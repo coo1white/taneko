@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """整条下载：交给 yt-dlp 直接下整个文件，断了重跑会从 .part 接着下。由 stages/fetch.py 调用，j 是它的 _Job。"""
 import glob
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -9,16 +11,41 @@ from .core import die, move
 
 MANY = "这个网址里不止一个视频（例如播放列表、合集）。打开要下的那个视频，把它自己的网址写进 meta.json 的 source_url，再重跑。"
 SOURCES = (".mp4", ".webm", ".flv", ".mov", ".ts", ".3gp", ".m4a", ".mp3", ".ogg", ".opus", ".aac", ".flac", ".wav")
+SKIP = '{"downloader": {"current_fragment": {"index": 1000000000}}}'
 
 
 def ok(v: Path, r: dict) -> bool:
     """整条不比时长，只看：能读出时长（被强行停掉的半个 mkv 读不出）；没记着已下完时，旁边没有 yt-dlp 换封装用的原文件
     （换到一半按 Ctrl+C，ffmpeg 会把半个 mkv 收尾写好，光看它看不出来）。成品旁边的也可能是用户自己另存的，所以要比它长才算。"""
     dur = stitch.video_duration(v)
-    if not dur or r.get("finished"):
-        return bool(dur)
-    least = 0 if ".taneko-" in v.name else dur + 1
-    return not any(stitch.video_duration(v.with_suffix(e)) > least for e in SOURCES if v.with_suffix(e).exists())
+    left = [] if r.get("finished") else [f for f in map(v.with_suffix, SOURCES) if f.exists()]
+    return bool(dur) and not any(".taneko-" in v.name or stitch.video_duration(f) > dur + 1 for f in left)
+
+
+def _mend(parts) -> None:
+    """yt-dlp 停得不巧时，留下的文件它自己接不好：有的每次都报 416，有的把同样的内容接两遍还不报错。接着下之前先收拾好。"""
+    for f in parts:
+        rec = f.with_suffix(".ytdl")        # 一片一片下时，yt-dlp 在这里记接到第几片，全接完才删
+        old = rec.read_text("utf-8", "replace") if rec.exists() else None
+        if ".part-Frag" in f.name:          # 其中一片：重下这一片
+            f.unlink()
+        elif old is None:       # 全接完了，只差改名：写上“都有了”，不然会从第一片起再接一遍。不分片的文件，yt-dlp 不看这个记录
+            rec.write_text(SKIP, "utf-8")
+        elif old == SKIP:       # 写过了文件还在，说明是不分片的：去掉一个字节，其实已经下满的才不会报 416
+            os.truncate(f, max(0, f.stat().st_size - 1))
+        elif not old.endswith("}"):         # 记录没写完（例如硬盘满了），不知道接到哪了
+            print("%s 的下载记录坏了，这个文件从头下" % f.stem)
+            f.unlink()
+            rec.unlink()
+
+
+def _until_full(p, d: Path):
+    """硬盘快满时先停下：真写满的话，yt-dlp 会把只写了一半的一片当成写好了，重跑后视频中间缺一截。"""
+    for line in p.stdout:
+        yield line
+        if shutil.disk_usage(d).free < 100 << 20:
+            p.terminate()
+            return (yield "硬盘快满了，先停下，已下的都还在")
 
 
 def _download(j) -> None:
@@ -32,13 +59,14 @@ def _download(j) -> None:
         if ".temp." in f.name or not ok(f, {}):
             f.unlink()
     had = set(j.d.glob(mine + ".mkv"))      # 上次下完了，还没改名就被停掉
+    _mend(j.d.glob((mine if tag else glob.escape(j.name) + ".f*") + ".part"))
     p = subprocess.Popen(j.ytdlp + ["--progress", "--newline"] + j.cookies + j.conn + [
         "-f", j.fmt, "--merge-output-format", "mkv", "--remux-video", "mkv", "--no-simulate", "--abort-on-unavailable-fragments",
         "-O", "before_dl:SIZES %(filesize,filesize_approx)d",
         "--progress-template", "download:GOT %(progress.downloaded_bytes)s %(info.format_id)s",
         "-P", ".", "-o", j.name.replace("%", "%%").replace("$", "%(_|$)s") + tag + ".%(ext)s", j.url],
         cwd=j.d, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
-    rc = progress.from_ytdlp(p.stdout)
+    rc = progress.from_ytdlp(_until_full(p, j.d))
     rc = p.wait() or rc
     if rc != 0:
         die("下载没有完成（退出码 %s），原因看上面 yt-dlp 的报错。重跑同一条命令会接着下。" % rc)
@@ -47,7 +75,7 @@ def _download(j) -> None:
         die(MANY)
     if got:
         move(got.pop(), j.out)
-    for f in j.d.glob(mine):        # 别的画质下到一半的
+    for f in [*j.d.glob(mine), *j.d.glob(glob.escape(j.name) + ".f*.ytdl")]:       # 别的画质下到一半的
         f.unlink()
 
 
