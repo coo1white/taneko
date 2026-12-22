@@ -286,6 +286,8 @@ def cmd_fetch(a) -> None:
             _set_aside(j, old, "重新下载" if again else "网址或范围改过了，以前下的是另一段")
     elif j.want["range"] is None and j.out.exists() and not _whole_ok(j.out, r):    # 留着的话，yt-dlp 会说已经下过
         _set_aside(j, [j.out], "%s 没写完或打不开" % j.out.name)
+    elif a.force and r.get("finished") is not False and j.parts.exists():   # 上次 --keep 留下的；是 False 就接着上次没下完的 --force
+        _set_aside(j, [j.parts], "重新下载")
     if a.force or r.get("want") != j.want or not j.out.exists():
         _save(j.d, j.want, False)
     _fetch(j, a)

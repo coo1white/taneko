@@ -30,6 +30,13 @@ class Again(test_done.Base, unittest.TestCase):
         self.assertEqual(self.w.taneko("run", "p")[0], 1)
         self.assertIs(json.loads((self.d / "_fetch.json").read_text("utf-8"))["finished"], False)
 
+    def test_force_after_keep_downloads_again(self):
+        self.init("--section", "4-14")
+        self.ok("fetch", "p", "--keep")
+        n = len(self.w.server.log)
+        self.ok("fetch", "p", "--force")
+        self.assertGreater(len(self.w.server.log), n, "一个字节都没重新下")
+
     def test_old_project_seen_done_then_changed(self):
         """旧版本下好的项目，升级后看过一次状态，再改范围：要重新下。"""
         self.init("--section", "4-14", secs=40)
