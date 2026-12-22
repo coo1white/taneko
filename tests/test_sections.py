@@ -121,19 +121,20 @@ class Stop(Case, unittest.TestCase):
     @unittest.skipUnless(os.name == "posix", "Windows 上没法只给子进程组发 Ctrl+C")
     def test_ctrl_c_stops_now(self):
         self.world("10-100")
-        self.w.extra = {"sleep": 1.5}
-        p = self.w.start("fetch", "p", "--sections", "--chunk", "30", start_new_session=True)
+        self.w.extra = {"sleep": 30, "sleep_from": 4}       # 取信息、试探、第 0 片都马上好，第 1 片很久
+        p = self.w.start("fetch", "p", "--sections", "--chunk", "30", start_new_session=True,
+                         preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))      # 用 nohup … & 跑测试时，Ctrl+C 是屏蔽掉的
         try:
-            while p.poll() is None and len(self.pieces()) < 3:      # 试探、第 0 片；第 0 片下完，正在下第 1 片
+            while p.poll() is None and len(self.pieces()) < 3:      # 试探、第 0 片、第 1 片
                 time.sleep(0.05)
-            time.sleep(0.5)
+            time.sleep(0.2)
             t = time.time()
             os.killpg(p.pid, signal.SIGINT)     # 终端里按 Ctrl+C：整个进程组都收到
             out, _ = p.communicate(timeout=30)
         finally:
             if p.poll() is None:
                 os.killpg(p.pid, signal.SIGKILL)
-        self.assertLess(time.time() - t, 2, out)
+        self.assertLess(time.time() - t, 4, out)
         self.assertEqual(p.returncode, 130, out)
         self.assertEqual(len(self.pieces()), 3, "停下之后不能再下新的片")
         self.w.extra = {}
@@ -204,9 +205,12 @@ class Again(Case, unittest.TestCase):
     def test_one_bad_piece_keeps_the_others(self):
         self.world("10-100")
         self.w.extra = {"fail_from": [40]}
-        t = time.time()
-        self.assertIn("还有 1 片没下成功（第 1 片）", self.fetch("--chunk", "30", "--jobs", "2", "--retries", "1", rc=1))
-        self.assertLess(time.time() - t, 5, "最后一次失败之后不用再等")
+        p = self.w.start("fetch", "p", "--sections", "--chunk", "30", "--jobs", "2", "--retries", "1")
+        at = [(time.time(), line) for line in p.stdout]
+        p.stdout.close()
+        self.assertEqual(p.wait(), 1)
+        self.assertIn("还有 1 片没下成功（第 1 片）", at[-1][1])
+        self.assertLess(at[-1][0] - next(t for t, line in at if "失败（" in line), 4.5, "最后一次失败之后不用再等")
         self.w.extra, n = {}, len(self.pieces())
         self.fetch("--chunk", "30", "--jobs", "2")
         self.assertEqual(len(self.pieces()) - n, 1)      # 只补缺的那一片

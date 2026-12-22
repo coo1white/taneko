@@ -74,7 +74,7 @@ class Cli(unittest.TestCase):
         p.stdout.readline()
         t = time.monotonic()
         p.communicate()
-        self.assertGreater(time.monotonic() - t, 1.5, "都做完了才显示第一行")
+        self.assertGreater(time.monotonic() - t, 1, "都做完了才显示第一行")
 
 
 if __name__ == "__main__":

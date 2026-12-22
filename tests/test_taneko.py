@@ -409,7 +409,7 @@ class Ranges(unittest.TestCase):
         for k in ("no_proxy", "NO_PROXY"):
             os.environ[k] = ",".join(filter(None, [os.environ.get(k), "127.0.0.1"]))
         srv = http.server.HTTPServer(("127.0.0.1", 0), H)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        threading.Thread(target=srv.serve_forever, args=(0.02,), daemon=True).start()
         try:
             url = "http://127.0.0.1:%d/a.m4a" % srv.server_port
             with self.assertRaises(ranges.Refused):

@@ -30,12 +30,13 @@ os.environ["TANEKO_ROOT"], os.environ["TANEKO_PROJECTS"] = str(MADE), str(MADE /
 YTDLP = r'''
 import json, ntpath, os, pathlib, shutil, subprocess, sys, time
 base = pathlib.Path(os.environ["FAKE_DIR"]); a = sys.argv[1:]
-with open(base / "calls.jsonl", "a", encoding="utf-8") as f:
+with open(base / "calls.jsonl", "a+", encoding="utf-8") as f:
     f.write(json.dumps(a) + "\n")
+    f.seek(0); nth = len(f.readlines())          # 这是第几次被调用
 plan = json.loads((base / "plan.json").read_text("utf-8"))
 if "--version" in a:
     print("2026.10.26"); sys.exit(0)
-if plan.get("sleep"):
+if plan.get("sleep") and nth >= plan.get("sleep_from", 1):
     time.sleep(plan["sleep"])
 if "--encoding" in a:                            # 真的 yt-dlp 不写这个就按系统编码输出（中文 Windows 是 GBK）
     sys.stderr.reconfigure(encoding=a[a.index("--encoding") + 1])
@@ -157,7 +158,7 @@ class Server:
         self.http.daemon_threads = True
         self.http.handle_error = lambda *a: None        # 客户端提前断开（ffmpeg 常这样），不打一屏报错
         self.url = "http://127.0.0.1:%d/" % self.http.server_port
-        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        threading.Thread(target=self.http.serve_forever, args=(0.02,), daemon=True).start()      # 默认每 0.5 秒才看一次要不要停
 
     def close(self):
         self.http.shutdown()
@@ -179,7 +180,7 @@ class World:
             "import sys, time\nif any(a.endswith('taneko.py') for a in sys.orig_argv):\n"
             "    time.sleep = lambda s, real=time.sleep: real(min(s, 0.05))\n", "utf-8")
         self.server = Server(self.files)
-        self.info, self.source, self.extra = {}, "", {}     # extra：假 yt-dlp 的 stderr / rc / sleep / fail_from / audio / piece_source / in_list / stop_at / nothing / frags / slow
+        self.info, self.source, self.extra = {}, "", {}     # extra：假 yt-dlp 的 stderr / rc / sleep / sleep_from（从第几次调用起才停）/ fail_from / audio / piece_source / in_list / stop_at / nothing / frags / slow
         self.env = dict(os.environ, FAKE_DIR=str(self.dir), TANEKO_PROJECTS=str(self.projects),
                         PYTHONPATH=str(self.dir / "py"), PYTHONUTF8="1", no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
         self.env.pop("PYTHONUNBUFFERED", None)      # 和用户的终端一样：接到管道时输出先攒着
