@@ -84,6 +84,16 @@ class Broken(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertIn("有很多画面挤在一起", out)
 
+    def test_server_only_sends_from_the_beginning(self):
+        """服务器不支持 Range：要 40-60 秒，不能给出从头开始的 60 秒，也不是工具太旧。"""
+        self.w.source, self.w.info = self.w.server.url + "v.mp4", self.w.fmt("v.mp4", protocol="http")
+        self.w.make("v.mp4", 80)
+        self.w.server.fault = lambda p, n: "norange"
+        rc, out, _ = self.fetch("40-60")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("只能从头下", out)
+        self.assertNotIn("升级", out)
+
 
 if __name__ == "__main__":
     unittest.main()

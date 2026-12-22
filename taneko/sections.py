@@ -90,10 +90,12 @@ def _probe(j, a0: float) -> float:
     rc = j.piece(probe, a0, a0 + 20)
     pk = stitch.video_packets(probe) if probe.exists() else []
     if rc == 0 and not pk:
-        die("试探失败：ffmpeg 从这个视频中间截不出内容（有的网站的格式是这样）。用 fetch 命令加 --format 换一个格式（yt-dlp -F 看有哪些），"
+        die("试探失败：ffmpeg 从这个视频中间截不出内容（有的网站的格式是这样）。加了 --sections 的，去掉再试；不然用 fetch 命令加 --format 换一个格式（yt-dlp -F 看有哪些），"
             "或去掉 meta.json 里的 \"download\"，下整条。")
     if rc != 0:
         die("试探失败（退出码 %s）。看上面 yt-dlp 的报错：常见原因是网络、cookies 过期或格式不存在（用 yt-dlp -F 看有哪些格式）。" % rc)
+    if not j.hls and pk[0][0] < a0 - 15 and pk[-1][0] > a0 and sum(key for t, key in pk if t < a0) > 2:      # 起点前就有关键帧，却从很早开始
+        die("这个地址只能从头下，不能从中间开始（服务器或格式不支持），分段下载每一片都要从头下起。去掉 meta.json 里的 \"download\"，下整条。")
     if pk[0][0] < min(a0 - 15, 2):
         die("-copyts 没有生效：试探片的起点是 %.1f 秒，应约为 %.0f 秒。请升级 yt-dlp 和 ffmpeg 后重试。" % (pk[0][0], a0))
     probe.unlink()
