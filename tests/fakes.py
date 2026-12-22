@@ -30,6 +30,8 @@ if "--version" in a:
     print("2026.10.26"); sys.exit(0)
 if plan.get("sleep"):
     time.sleep(plan["sleep"])
+if "--encoding" in a:                            # 真的 yt-dlp 不写这个就按系统编码输出（中文 Windows 是 GBK）
+    sys.stderr.reconfigure(encoding=a[a.index("--encoding") + 1])
 if plan.get("stderr"):
     sys.stderr.write(plan["stderr"] + "\n")
 if plan.get("rc"):
@@ -170,10 +172,10 @@ class World:
     def _plan(self):
         (self.dir / "plan.json").write_text(json.dumps(dict(self.extra, info=self.info, source=str(self.source))), "utf-8")
 
-    def taneko(self, *argv, timeout=120, **env):
+    def taneko(self, *argv, timeout=120, cwd=None, **env):
         """跑一条 taneko 命令，返回 (退出码, 标准输出+标准错误)。"""
         self._plan()
-        r = subprocess.run([sys.executable, str(REPO / "taneko.py")] + list(argv), env=dict(self.env, **env), timeout=timeout,
+        r = subprocess.run([sys.executable, str(REPO / "taneko.py")] + list(argv), env=dict(self.env, **env), timeout=timeout, cwd=cwd,
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
         return r.returncode, r.stdout
 

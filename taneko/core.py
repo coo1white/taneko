@@ -19,7 +19,7 @@ FRAMEWORK_DIR = Path(__file__).resolve().parent.parent
 # 从源码运行（旁边有 taneko.py）时，项目放在代码文件夹旁边；pip 安装后放在用户目录的 taneko/ 里
 FROM_SOURCE = (FRAMEWORK_DIR / "taneko.py").is_file()
 ROOT = Path(os.environ.get("TANEKO_ROOT") or (FRAMEWORK_DIR.parent if FROM_SOURCE else Path.home() / "taneko"))
-PROJECTS = Path(os.environ.get("TANEKO_PROJECTS") or (ROOT / "projects"))
+PROJECTS = Path(os.environ.get("TANEKO_PROJECTS") or (ROOT / "projects")).absolute()   # ffmpeg 会换个文件夹运行，不能用相对路径
 # 提示用户下一条命令时用的写法
 COMMAND = "python %s/taneko.py" % FRAMEWORK_DIR.name if FROM_SOURCE else "taneko"
 
@@ -36,6 +36,14 @@ class Fail(Exception):
 
 def die(msg: str) -> None:
     raise Fail(msg)
+
+
+def move(src: Path, dst: Path) -> None:
+    """改名，已有的 dst 直接换掉。不用 shutil.move：Windows 上 dst 已有时，它会把整个视频抄一遍，中途停掉就剩半个。"""
+    try:
+        os.replace(src, dst)
+    except OSError as e:
+        die("%s 换不了（是不是正开着？关掉它再重跑）：%s" % (dst.name, e))
 
 
 def span(text: str) -> tuple:

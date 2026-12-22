@@ -14,13 +14,14 @@ import contextlib
 import glob
 import itertools
 import json
+import re
 import shutil
 import subprocess
 import time
 from pathlib import Path
 
 from .. import hls, progress, ranges, sections, stitch
-from ..core import Stage, die, span, tool_cmd
+from ..core import Stage, die, move, span, tool_cmd
 from ..project import load_meta, project_dir, video_path
 
 
@@ -152,7 +153,7 @@ def _fetch_whole(j: _Job) -> None:
 def _formats(j: _Job) -> list:
     """yt-dlp 选中的格式（视频+音频时是两个）。不是单个文件、也不是 HLS 播放列表，就抛 NoIndex。"""
     for n in (1, 2):    # B 站等偶尔临时拒绝，过几秒再试一次就好（2026-11-17 在 WSL 上遇到）
-        r = subprocess.run(j.ytdlp + ["-q", "--no-warnings", "-j"] + j.cookies + ["-f", j.fmt, j.url],
+        r = subprocess.run(j.ytdlp + ["-q", "--no-warnings", "-j", "--encoding", "utf-8"] + j.cookies + ["-f", j.fmt, j.url],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode == 0 and r.stdout.strip():
             break
@@ -194,8 +195,9 @@ def _ranges_once(j: _Job, w0: float, w1: float) -> None:
     fs = sorted(_formats(j), key=lambda f: f.get("vcodec") in (None, "none"))   # 视频在前
     a = w0      # 视频从 w0 之前的关键帧开始；音频也从那里下，开头才不会没声音
     for f in fs:
+        fid = re.sub(r"[^\w.+-]", "_", str(f["format_id"]))      # 要当文件名用，Windows 不许有 : | ? 等
         if f["protocol"] != "https":
-            dst = j.parts / ("h_%s_%d-%d.%s" % (f["format_id"], w0, w1, f["ext"]))
+            dst = j.parts / ("h_%s_%d-%d.%s" % (fid, w0, w1, f["ext"]))
             files.append((dst, f.get("vcodec") not in (None, "none")))
             j.parts.mkdir(exist_ok=True)
             print("按播放列表下载格式 %s" % f["format_id"], flush=True)
@@ -209,7 +211,7 @@ def _ranges_once(j: _Job, w0: float, w1: float) -> None:
                 pk = stitch.video_packets(dst) or stitch.audio_packets(dst)
                 shift, a = (pk[0][0] - t0 if pk else 0.0), min(a, t0)
             continue
-        dst = j.parts / ("r_%s_%d-%d.%s" % (f["format_id"], w0, w1, f["ext"]))
+        dst = j.parts / ("r_%s_%d-%d.%s" % (fid, w0, w1, f["ext"]))
         files.append((dst, f.get("vcodec") not in (None, "none")))
         if not dst.exists():
             get = ranges.getter(f["url"], f.get("http_headers"))
@@ -276,7 +278,7 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
         end = pk[-1][0] - off(vids[0])
         die("结果没通过检查，已保留在 %s，不会覆盖。%s" % (tmp, "可以加 --sections 改用分段下载。" if end > w1 - stitch.tolerance(w1 - w0) else
             "下到的画面在 %s 就结束了，视频可能只到这里：是的话，改 meta.json 里的 \"download\" 再重跑。" % sections.s2t(end)))
-    shutil.move(str(tmp), str(j.out))
+    move(tmp, j.out)
     if not j.a.keep:
         shutil.rmtree(j.parts, ignore_errors=True)
     print("完成：%s" % j.out)

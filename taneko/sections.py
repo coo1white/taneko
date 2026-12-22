@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from . import stitch
-from .core import Fail, die
+from .core import Fail, die, move
 
 
 def s2t(x) -> str:
@@ -58,10 +58,10 @@ def _plan(j, w0: float, w1: float, seed: Path):
         bak = j.out.with_name(j.out.name + ".old")
         while bak.exists():
             bak = bak.with_name(bak.name + ".old")
-        shutil.move(str(old), str(bak))
+        move(old, bak)
         print("这次不用旧的半截文件（太短，或加了 --no-seed、--force），改名为 %s 留着，不要了可以自己删" % bak.name)
     elif old == j.out:
-        shutil.move(str(old), str(seed))
+        move(old, seed)
         print("发现半截文件 %s（%.1f 分钟），作为种子接着用" % (j.out.name, seed_dur / 60))
     start = max(w0, int(w0 + seed_dur - 25)) if use_seed else w0  # 种子后面留 25 秒重叠，用来对齐
     plan, b = [], start
@@ -159,7 +159,7 @@ def _finish(j, plan: list, seed: Path, use_seed: bool, expected: float) -> None:
     print("拼接结果：" + msg)
     if not ok:
         die("拼接结果没通过检查，已保留在 %s 和各分片，不会覆盖。可以加 --force 重新下载有问题的范围。" % tmp)
-    shutil.move(str(tmp), str(j.out))
+    move(tmp, j.out)
     if not j.a.keep:
         shutil.rmtree(j.parts, ignore_errors=True)
     print("完成：%s" % j.out)
