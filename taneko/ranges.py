@@ -16,6 +16,8 @@ from pathlib import Path
 CHUNK = 10 * 1024 * 1024
 HEAD = 1024 * 1024
 REFUSED_WAITS = (2, 5, 10, 20)   # YouTube 新给的地址常常先回 403，等几秒就能读（2026-11-16 在 Windows 上实测）
+WHY = {404: "：地址失效了，或者文件被删了", 410: "：地址失效了，或者文件被删了", 416: "：要的位置超出了文件",
+       429: "：请求太多，被限速了，过一会儿再试", 503: "：服务器忙，过一会儿再试"}
 
 
 class NoIndex(Exception):
@@ -48,7 +50,7 @@ def getter(url: str, headers=None, timeout=60):
         except urllib.error.HTTPError as e:
             if e.code == 403:
                 raise Refused("服务器拒绝了这个地址（HTTP 403）") from e
-            raise
+            raise OSError("服务器返回 HTTP %d%s" % (e.code, WHY.get(e.code, ""))) from e
         except http.client.HTTPException as e:   # 不是 OSError，不转一下就不会重试，还会露出 Python 报错
             raise OSError("连接断在半路，或者回应看不懂（%s）" % type(e).__name__) from e
         if n != want:

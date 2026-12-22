@@ -133,6 +133,15 @@ class Broken(Case, unittest.TestCase):
                     % (a, b, len(DATA))).encode() + DATA[a:a + 500]
         self.check_good(answer)
 
+    def test_status_codes_are_explained(self):
+        for code, word in ((404, "404"), (410, "410"), (416, "416"), (429, "过一会儿"), (503, "过一会儿"), (500, "500")):
+            self.asked.clear()
+            self.part.unlink(missing_ok=True)
+            with self.subTest(code):
+                msg = self.check_stops(lambda n, a, b: good(a, b) if n < 3 else reply(code, b""))
+                self.assertIn(word, msg)
+                self.assertNotIn("Error", msg)
+
 
 class Resume(Case, unittest.TestCase):
     """接着上次下。"""
