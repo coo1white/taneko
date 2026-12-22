@@ -10,7 +10,7 @@ from . import core
 # 每个平台的装法：win32 / darwin / 其他（Linux）
 HOW = {
     "ffmpeg": ("winget install Gyan.FFmpeg", "brew install ffmpeg", "sudo apt install ffmpeg"),
-    "yt-dlp": ("winget install yt-dlp.yt-dlp", "brew install yt-dlp", "python3 -m pip install -U yt-dlp"),
+    "yt-dlp": ("winget install yt-dlp.yt-dlp", "brew install yt-dlp", 'pipx install "yt-dlp[default]"'),
     "deno": ("winget install DenoLand.Deno", "brew install deno", "curl -fsSL https://deno.land/install.sh | sh"),
 }
 

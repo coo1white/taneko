@@ -58,7 +58,7 @@ def create(name: str, url: str, section=None, browser=None) -> Path:
         span(section)
     same = _find(glob.escape(parts[-1]))
     if same:
-        die("已经有叫 %s 的项目：%s。换个名字，或者直接 run 它" % (parts[-1], same[0]))
+        die("已经有叫 %s 的项目：%s。换个名字，或者直接 run 它；网址或时间写错了，改里面的 meta.json" % (parts[-1], same[0]))
     d = PROJECTS.joinpath(*parts)
     meta = {"source_url": url, "section": {"name": parts[-1]}}
     if section:
