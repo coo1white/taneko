@@ -3,6 +3,7 @@
 只下覆盖这一段的分片，一片一个文件；断了重跑时跳过已下完的分片。下完按顺序拼成一个文件。"""
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import shutil
@@ -59,36 +60,45 @@ def pick(segs: list, a: float, b: float) -> list:
     return [i for i, (t, d, _) in enumerate(segs) if t + d > a and t < b]
 
 
+def _put(path: Path, data: bytes) -> None:
+    """先写到旁边再改名：中途停掉也不会留下半截文件。"""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
 def download(fetch, url: str, dst: Path, a: float, b: float, log=print, retries: int = 3, out=None) -> float:
     """把覆盖 [a, b] 的分片下到 dst（init 在最前）。返回第一片在播放列表里的开始时间（秒）。
     分片先存在 dst.segs/ 里，一片一个文件；dst.json 记着这一段对应的分片，重跑时跳过已下完的。"""
     state = dst.with_name(dst.name + ".json")
-    if dst.exists() and state.exists():
-        return json.loads(state.read_text("utf-8"))["t0"]
+    try:
+        have = json.loads(state.read_text("utf-8"))
+    except (OSError, ValueError):       # 没有，或者坏了（写到一半断电）
+        have = None
+    if dst.exists() and have:
+        return have["t0"]
     init, segs = playlist(_retry(lambda *_: fetch(url), 0, 0, retries).decode("utf-8", "replace"), url)
     idx = pick(segs, a, b)
     if not idx:
         raise NoIndex("播放列表里没有 %.0f～%.0f 秒" % (a, b))
     want = {"n": len(segs), "first": idx[0], "last": idx[-1], "t0": segs[idx[0]][0]}
     folder = dst.with_name(dst.name + ".segs")
-    if state.exists() and json.loads(state.read_text("utf-8")) != want:
-        shutil.rmtree(folder, ignore_errors=True)     # 播放列表变了，已下的分片对不上
+    if have != want and folder.exists():
+        shutil.rmtree(folder)       # 播放列表变了，已下的分片对不上；删不掉就停下，新旧分片不能混在一起
     folder.mkdir(parents=True, exist_ok=True)
-    state.write_text(json.dumps(want), "utf-8")
+    _put(state, json.dumps(want).encode())
     jobs = ([("init", init)] if init else []) + [("%06d" % i, segs[i][2]) for i in idx]
     have = sum(1 for n, _ in jobs if (folder / n).exists())
     if have:
         log("  接着上次下：已有 %d / %d 片" % (have, len(jobs)))
-    bar, got = Bar(len(jobs), "片", out), 0
-    for k, (name, u) in enumerate(jobs, 1):
-        p = folder / name
-        if not p.exists():
-            tmp = p.with_name(name + ".tmp")
-            tmp.write_bytes(_retry(lambda *_, u=u: fetch(u), 0, 0, retries))
-            got += tmp.stat().st_size
-            tmp.replace(p)
-        bar.update(k, got)
-    bar.close()
+    got = 0
+    with contextlib.closing(Bar(len(jobs), "片", out)) as bar:
+        for k, (name, u) in enumerate(jobs, 1):
+            if not (folder / name).exists():
+                data = _retry(lambda *_, u=u: fetch(u), 0, 0, retries)
+                _put(folder / name, data)
+                got += len(data)
+            bar.update(k, got)
     part = dst.with_name(dst.name + ".part")
     with open(part, "wb") as out:
         for name, _ in jobs:

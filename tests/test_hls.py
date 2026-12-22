@@ -1,0 +1,69 @@
+"""按播放列表下载（HLS）出岔子时：断线、状态文件坏了、中途换编码、带数据流、画面和声音一个是 HLS 一个不是。"""
+import io
+import json
+import re
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fakes  # noqa: E402
+sys.path.insert(0, str(fakes.REPO))
+from taneko import hls, ranges, stitch  # noqa: E402
+
+KEY = '#EXT-X-KEY:METHOD=AES-128,URI="k"\n'
+
+
+def packets(path, kind):
+    """[(时间, 内容的指纹)]，用来认出成品里的每一包在原视频里是第几秒。"""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", kind + ":0", "-show_packets", "-show_data_hash", "MD5",
+                        "-of", "json", str(path)], capture_output=True, check=True)
+    return [(float(p["pts_time"]), p["data_hash"]) for p in json.loads(r.stdout)["packets"]]
+
+
+class Hls(unittest.TestCase):
+    def setUp(self):
+        self.w = fakes.World()
+        self.addCleanup(self.w.__exit__)
+
+    def encode(self, name, secs=30, av="va", seg=2, kind="mpegts", size="64x64", gop=1, extra=()):
+        """做一个 HLS 视频，每一帧都不一样；返回播放列表的文字。"""
+        lav = ["-f", "lavfi", "-i"]
+        cmd = ["ffmpeg", "-v", "error", "-y", "-nostdin"]
+        if "v" in av:
+            cmd += lav + ["mandelbrot=size=%s:rate=10" % size]
+        if "a" in av:
+            cmd += lav + ["sine=frequency=440"]
+        cmd += list(extra) + ["-t", str(secs), "-c:v", "libx264", "-g", str(gop * 10), "-keyint_min", str(gop * 10), "-sc_threshold", "0",
+                              "-c:a", "aac", "-f", "hls", "-hls_time", str(seg), "-hls_playlist_type", "vod", "-hls_segment_type", kind]
+        if kind == "fmp4":
+            cmd += ["-hls_fmp4_init_filename", name + "_init.mp4"]
+        subprocess.run(cmd + ["-hls_segment_filename", name + "_%03d." + ("m4s" if kind == "fmp4" else "ts"), name + ".m3u8"],
+                       check=True, cwd=self.w.files)
+        return (self.w.files / (name + ".m3u8")).read_text("utf-8")
+
+    def write(self, text):
+        (self.w.files / "h.m3u8").write_text(text, "utf-8")
+
+    def fetch(self, section, *fmts, times=1):
+        self.w.info = {"requested_formats": list(fmts)} if fmts else self.w.fmt("h.m3u8", acodec="aac")
+        self.w.taneko("init", "p", "https://x.test/v", "--browser", "none", "--section", section)
+        for _ in range(times):
+            rc, out = self.w.taneko("fetch", "p")
+        self.assertNotIn("Traceback", out)
+        return rc, out, self.w.projects / "p" / "p.mkv"
+
+    # ---------- 断线、状态文件 ----------
+
+    def test_broken_state_file_does_not_block_reruns(self):
+        self.encode("h")
+        parts = self.w.projects / "p" / "_parts"
+        parts.mkdir(parents=True)
+        (parts / "h_h_m3u8_10-20.mp4.json").write_text('{"n": 1', "utf-8")
+        rc, out, _ = self.fetch("10-20")
+        self.assertEqual(rc, 0, out)
+
+
+if __name__ == "__main__":
+    unittest.main()
