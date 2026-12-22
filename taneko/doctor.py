@@ -1,17 +1,15 @@
 """doctor：检查这台机器能不能跑 taneko，缺什么就说怎么装。只读，不改任何东西。"""
-from __future__ import annotations
-
 import shutil
 import subprocess
 import sys
+import time
 from . import core
 
 # 每个平台的装法：win32 / darwin / 其他（Linux）
 HOW = {
     "ffmpeg": ("winget install Gyan.FFmpeg", "brew install ffmpeg", "sudo apt install ffmpeg"),
     "yt-dlp": ("winget install yt-dlp.yt-dlp", "brew install yt-dlp", 'pipx install "yt-dlp[default]"'),
-    "deno": ("winget install DenoLand.Deno", "brew install deno", "curl -fsSL https://deno.land/install.sh | sh"),
-}
+    "deno": ("winget install DenoLand.Deno", "brew install deno", "curl -fsSL https://deno.land/install.sh | sh")}
 
 
 def _how(tool: str, platform: str) -> str:
@@ -38,6 +36,8 @@ def checks(platform: str = sys.platform) -> list:
         out.append((True, exe, bool(v), v or "没找到。装法：%s" % _how(tool, platform)))
     v = _version(core.tool_cmd("yt-dlp", "yt_dlp") + ["--version"])
     out.append((True, "yt-dlp", bool(v), v or "没找到。装法：%s" % _how("yt-dlp", platform)))
+    if v and v < time.strftime("%Y.%m.%d", time.localtime(time.time() - 90 * 86400)):      # 版本号就是发布日期；yt-dlp 自己也以 90 天为界
+        out.append((False, "yt-dlp 旧了", False, "网站常改版，旧的会下不了。更新的办法见 README 的“怎么更新？”"))
     out.append((False, "项目目录", core.PROJECTS.is_dir(), "%s%s" % (core.PROJECTS, "" if core.PROJECTS.is_dir() else
                 "，还没有：第一次 taneko init 时会自动建。想放别处，设环境变量 TANEKO_PROJECTS")))
     return out

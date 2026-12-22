@@ -120,7 +120,13 @@ class Chunk(Case, unittest.TestCase):
 class Stop(Case, unittest.TestCase):
     @unittest.skipUnless(os.name == "posix", "Windows 上没法只给子进程组发 Ctrl+C")
     def test_ctrl_c_stops_now(self):
+        for n in range(30 if sys.platform == "darwin" else 1):      # macOS 上曾经约 40 次卡住 1 次，再也停不下来
+            with self.subTest(n):
+                self.once()
+
+    def once(self):
         self.world("10-100")
+        self.w.env["PYTHONFAULTHANDLER"] = "1"
         self.w.extra = {"sleep": 30, "sleep_from": 4}       # 取信息、试探、第 0 片都马上好，第 1 片很久
         p = self.w.start("fetch", "p", "--sections", "--chunk", "30", start_new_session=True,
                          preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))      # 用 nohup … & 跑测试时，Ctrl+C 是屏蔽掉的
@@ -130,7 +136,14 @@ class Stop(Case, unittest.TestCase):
             time.sleep(0.2)
             t = time.time()
             os.killpg(p.pid, signal.SIGINT)     # 终端里按 Ctrl+C：整个进程组都收到
-            out, _ = p.communicate(timeout=30)
+            try:
+                out, _ = p.communicate(timeout=12)
+            except subprocess.TimeoutExpired:
+                run = lambda *c: subprocess.run(c, capture_output=True, text=True, errors="replace").stdout  # noqa: E731
+                ps = [x for x in run("ps", "-axo", "pgid,pid,ppid,stat,etime,command").splitlines() if x.split()[0] == str(p.pid)]
+                stacks = [run("sample", x.split()[1], "1")[:6000] for x in ps] if sys.platform == "darwin" else []
+                os.killpg(p.pid, signal.SIGABRT)
+                self.fail("\n".join(["卡住了", *ps, *stacks, p.communicate(timeout=20)[0]]))
         finally:
             if p.poll() is None:
                 os.killpg(p.pid, signal.SIGKILL)

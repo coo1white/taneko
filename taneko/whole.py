@@ -93,15 +93,14 @@ def _download(j) -> None:
     _mend(j.d.glob(parts))
     p = subprocess.Popen(j.ytdlp + ["--progress", "--newline"] + j.cookies + j.conn + [
         "-f", j.fmt, "--merge-output-format", "mkv", "--remux-video", "mkv", "--no-simulate", "--abort-on-unavailable-fragments",
-        "-O", "before_dl:SIZES %(filesize,filesize_approx)d",
-        "--progress-template", "download:GOT %(progress.downloaded_bytes)s %(info.format_id)s",
+        "--retry-sleep", "3", "--retry-sleep", "fragment:3",      # 断网约 30 秒内能自己接上；yt-dlp 默认不等，一下就试完 10 次
+        "-O", "before_dl:SIZES %(filesize,filesize_approx)d", "--progress-template", "download:GOT %(progress.downloaded_bytes)s %(info.format_id)s",
         "-P", ".", "-o", j.name.replace("%", "%%").replace("$", "%(_|$)s") + tag + ".%(ext)s", j.url],
         cwd=j.d, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
-    rc = progress.from_ytdlp(_until_full(p, j.d, began))
-    rc = p.wait() or rc
+    rc = progress.from_ytdlp(_until_full(p, j.d, began)) or p.wait()
     if rc != 0:
         _shorten(j.d.glob(parts) if began else [])
-        die("下载没有完成（退出码 %s），原因看上面 yt-dlp 的报错。重跑同一条命令会接着下。" % rc)
+        die("下载没有完成（退出码 %s），原因看上面 yt-dlp 的报错。重跑同一条命令会接着下。总是失败，就运行 doctor，看 yt-dlp 是不是旧了。" % rc)
     got = (set(j.d.glob(mine + ".mkv")) - had) or had
     if not got and not j.out.exists():
         die(MANY)

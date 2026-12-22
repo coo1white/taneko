@@ -1,24 +1,22 @@
 """taneko 最底层：路径、退出码、错误、阶段的约定、外部工具。只用标准库，不引用 taneko 的其他模块。"""
-from __future__ import annotations
-
 import argparse
 import contextlib
 import os
 import re
 import shutil
 import sys
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-try:
+with contextlib.suppress(Exception):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)     # 接到 tee 或文件时也一行一行地出
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-except Exception:  # noqa: BLE001
-    pass
 
 # yt-dlp、ffmpeg 会换个文件夹运行，所以 PATH 里的相对路径先写全；Windows 还会在当前文件夹里找程序，也算进去
 os.environ["PATH"] = os.pathsep.join([os.path.abspath(p) for p in os.environ.get("PATH", os.defpath).split(os.pathsep)]
+                                     + [os.path.expanduser("~/.deno/bin")]      # deno 的安装脚本装在这里，不一定改 PATH
                                      + [os.getcwd()] * (os.name == "nt"))
 FRAMEWORK_DIR = Path(__file__).resolve().parent.parent
 # 从源码运行（旁边有 taneko.py）时，项目放在代码文件夹旁边；pip 安装后放在用户目录的 taneko/ 里
@@ -29,8 +27,8 @@ def _full(p) -> Path:       # 环境变量可以写 ~ 和相对路径；后面�
 
 ROOT = _full(os.environ.get("TANEKO_ROOT") or (FRAMEWORK_DIR.parent if FROM_SOURCE else Path.home() / "taneko"))
 PROJECTS = _full(os.environ.get("TANEKO_PROJECTS") or (ROOT / "projects"))
-# 提示用户下一条命令时用的写法
-COMMAND = ("python %s/taneko.py" if re.fullmatch(r"[\w.-]+", FRAMEWORK_DIR.name) else 'python "%s/taneko.py"') % FRAMEWORK_DIR.name if FROM_SOURCE else "taneko"
+# 提示用户下一条命令时用的写法；从源码运行时，照用户刚才打的来（python3 taneko.py、.venv/bin/python taneko.py……）。macOS、Windows 的 .venv 里那可能是另一个 Python 的完整路径，照抄会丢掉 .venv
+COMMAND = " ".join(x if re.fullmatch(r"[\w./:\\-]+", x) else '"%s"' % x for x in [sys.executable if os.path.isabs(sys.orig_argv[0]) else sys.orig_argv[0], *sys.orig_argv[1:-len(sys.argv[1:]) or None]]) if FROM_SOURCE else "taneko"
 
 # 退出码约定（agent 和脚本据此判断下一步）
 EXIT_OK = 0           # 成功；run：全部完成
@@ -108,17 +106,23 @@ class Stage:
 
 
 # ---------------------------------------------------------------- 外部工具
+def share_proxy() -> None:
+    """只下一段时用：Python 不认 ALL_PROXY，ffmpeg 只认小写、以 http:// 开头的 http_proxy。补成一样的，不然会不经过代理直接连。"""
+    px = urllib.request.getproxies()
+    kind, _, host = (px.get("https") or px.get("all") or "").rpartition("://")
+    if host and kind.lower() not in ("", "http"):
+        die("你的代理是 %s:// 开头的，只下一段时用不上；直接连的话，网站会看到你真实的网络地址，所以先停下了。请换成 http:// 开头的（见 README 的“要经过代理才能上网？”），或者不写 --section 下整条。" % kind)
+    if host:
+        os.environ.update(http_proxy="http://" + host, https_proxy="http://" + host, no_proxy=px.get("no", ""))
+
+
 def tool_cmd(exe: str, module: str) -> list:
     """优先用和 taneko 装在一起的模块（pip 安装 taneko 时会带上 yt-dlp），
     再找 PATH 里的可执行文件、用户目录的 Scripts 和 ~/.local/bin；都没有就返回 []。"""
     import importlib.util
+    import site
     if importlib.util.find_spec(module):
-        return [sys.executable, "-m", module]
-    p = shutil.which(exe)
-    if not p:
-        import site
-        for base in (Path(site.getusersitepackages()).parent, Path(sys.executable).parent, Path.home() / ".local"):     # 最后一个：pipx 装的
-            for cand in (base / "Scripts" / (exe + ".exe"), base / (exe + ".exe"), base / "bin" / exe):
-                if cand.exists():
-                    return [str(cand)]
-    return [p] if p else []
+        return [sys.executable, "-P", "-m", module]     # -P：不把当前文件夹里用户自己的 random.py 之类当成标准库
+    bases = (Path(site.getusersitepackages()).parent, Path(sys.executable).parent, Path.home() / ".local")     # 最后一个：pipx 装的
+    found = [str(p) for b in bases for p in (b / "Scripts" / (exe + ".exe"), b / (exe + ".exe"), b / "bin" / exe) if p.exists()]
+    return [p for p in [shutil.which(exe), *found] if p][:1]

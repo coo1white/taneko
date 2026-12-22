@@ -184,7 +184,7 @@ class Core(unittest.TestCase):
 
     def test_where_ytdlp_is_looked_for(self):
         script = "u/Python311/Scripts/yt-dlp.exe"       # Windows 上 pip install --user 放的地方，常常不在 PATH 里
-        self.assertEqual(self.tool("/bin/yt-dlp", "yt_dlp", script), ["py/python", "-m", "yt_dlp"])
+        self.assertEqual(self.tool("/bin/yt-dlp", "yt_dlp", script), ["py/python", "-P", "-m", "yt_dlp"])
         self.assertEqual(self.tool("/bin/yt-dlp", None, script), ["/bin/yt-dlp"])
         for f in (script, "py/Scripts/yt-dlp.exe", "py/yt-dlp.exe"):
             self.assertEqual(self.tool(None, None, f), [f])
@@ -217,12 +217,28 @@ class Places(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     def test_from_source_and_installed(self):
-        self.assertEqual(self.ask(True)[:2], ("projects", "python code/taneko.py"))
+        self.assertEqual(self.ask(True)[0], "projects")
         self.assertEqual(self.ask(False)[:2], ("home/taneko/projects", "taneko"))
 
-    def test_folder_with_a_space_is_quoted(self):
-        """同一个 ZIP 下两次，Windows 会解压成 taneko-main (1)：提示的命令要能照抄。"""
-        self.assertEqual(self.ask(True, "taneko-main (1)")[1], 'python "taneko-main (1)/taneko.py"')
+    def test_next_command_can_be_copied(self):
+        """从源码运行时，提示照用户刚才打的来（Ubuntu 上没有 python 这个命令，只有 python3）；换个文件夹运行、文件夹名字带空格
+        （同一个 ZIP 下两次，会解压成 taneko-main (1)），照抄也要能用。"""
+        self.ask(True, "taneko-main (1)")
+        t, script = Path(self.tmp.name).resolve(), os.path.join("taneko-main (1)", "taneko.py")
+        for start, cwd in (([sys.executable, script], t), ([sys.executable, "taneko.py"], t / "taneko-main (1)"), ([sys.executable, "-m", "taneko"], t / "taneko-main (1)")):
+            r = subprocess.run([*start, "init", "a", "https://x.test/v"], cwd=cwd, env=dict(os.environ, TANEKO_PROJECTS=str(t / "p")), capture_output=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            shown = r.stdout.split("下一步：")[1].strip()
+            self.assertEqual(shown.replace('"', ""), " ".join([*start, "run", "a"]))
+            self.assertEqual('"' in shown, "(1)" in " ".join(start), shown)
+            shutil.rmtree(t / "p")
+
+    def test_next_command_on_a_mac(self):
+        """macOS 装的 Python 会转去运行 Python.app 里的程序：提示里要写用户打的那个，不然照抄会丢掉 .venv。"""
+        code = ("import os, sys; sys.orig_argv = [os.path.abspath('/L/Python.app/Contents/MacOS/Python'), 'taneko.py', 'run', 'a']; sys.argv = ['taneko.py', 'run', 'a']; "
+                "from taneko import core; print(core.COMMAND.replace('\"', ''))")
+        r = subprocess.run([sys.executable, "-c", code], cwd=REPO, capture_output=True, encoding="utf-8")
+        self.assertEqual(r.stdout.strip(), sys.executable + " taneko.py", r.stderr)
 
     def test_environment_variables(self):
         self.assertEqual(self.ask(True, TANEKO_ROOT="r")[0], "code/r/projects")
