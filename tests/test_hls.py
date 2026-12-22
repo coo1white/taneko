@@ -91,7 +91,7 @@ class Hls(unittest.TestCase):
         self.encode("h", kind="fmp4")
         seg = self.w.files / "h_006.m4s"
         good = seg.read_bytes()
-        seg.write_bytes(b"<html>login</html>" * 50)
+        seg.write_bytes(b"not video " * 50)      # 网页认得出来，会重试；这种认不出来
         rc, out, _ = self.fetch("10-20")
         self.assertEqual(rc, 1)
         self.assertIn("--force", out)

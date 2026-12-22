@@ -113,6 +113,19 @@ class EveryFrame(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertIn("服务器没给", out)
 
+    def test_a_web_page_instead_of_a_segment(self):
+        """登录过期或公共 Wi-Fi 时，有的服务器用 200 回一个网页：不能当成分片存下来，不然每次重跑都失败。"""
+        for kind, ext in ("mpegts", "ts"), ("fmp4", "m4s"):
+            self.encode("h", secs=20, kind=kind)
+            seg = self.w.files / ("h_004." + ext)
+            whole = seg.read_bytes()
+            self.w.server.fault = lambda p, n: p == seg.name and seg.write_bytes(b"<html>Please log in</html>" if n < 2 else whole) and None or None
+            self.w.server.count.clear()
+            rc, out, mkv = self.fetch("2-14")
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(self.missing(mkv, "h.m3u8", 2.1, 13.8, "a"), [])
+            mkv.unlink()
+
     def test_site_encoded_the_video_again(self):
         """HLS 下到一半停了，网站又把视频重新转码，分片数和时长都没变：新旧分片不能拼在一起。"""
         self.encode("h", secs=20)

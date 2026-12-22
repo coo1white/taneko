@@ -25,7 +25,10 @@ def opener(headers=None, timeout=60):
         try:
             with urllib.request.urlopen(urllib.request.Request(ascii_url(url), headers=dict(headers or {})), timeout=timeout) as r:
                 fetch.url = r.url       # 可能被转到了别的地址：播放列表里的相对地址要从转到的地址算
-                return r.read()
+                data = r.read()
+                if data[:1] == b"<":
+                    raise OSError("服务器给的是一个网页，不是视频，可能要重新登录")
+                return data
         except http.client.HTTPException as e:      # 传到一半断开；它不是 OSError，换成 OSError 才会重试
             raise OSError("连接断开（%r）" % e) from e
         except urllib.error.HTTPError as e:
