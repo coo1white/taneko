@@ -45,6 +45,18 @@ def container_start(path) -> float:
         return 0.0
 
 
+def video_duration(path: Path):
+    exe = shutil.which("ffprobe")
+    if not exe:
+        return None
+    r = subprocess.run([exe, "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(path)],
+                       capture_output=True, text=True)
+    try:
+        return float(r.stdout.strip())
+    except ValueError:
+        return 0.0
+
+
 def frame_period(pk) -> float:
     ts = [p for p, _ in pk]
     d = [b - a for a, b in zip(ts, ts[1:]) if b - a > 1e-6]

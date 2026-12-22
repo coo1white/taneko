@@ -9,7 +9,7 @@ TMP = Path(tempfile.mkdtemp())
 os.environ["TANEKO_ROOT"] = str(TMP)
 os.environ["TANEKO_PROJECTS"] = str(TMP / "projects")     # 自己设过这个变量的人，测试也不能动他的视频
 from taneko import cli, core, doctor, flow, project  # noqa: E402
-from taneko import hls, progress, ranges, stitch  # noqa: E402
+from taneko import hls, progress, ranges, sections, stitch  # noqa: E402
 from taneko.stages import fetch  # noqa: E402
 core.PROJECTS = project.PROJECTS = TMP / "projects"     # 别的测试先引用过 core 时，上面两行就晚了
 
@@ -604,11 +604,11 @@ class Seams(unittest.TestCase):
         p = self.piece("p1.mkv", 11, 20)
         self.assertLess(stitch.video_packets(p)[0][0], 11 - 0.5)      # 视频从 10 秒的关键帧开始
         self.assertAlmostEqual(stitch.audio_packets(p)[0][0], 11, delta=0.1)  # 音频从 11 秒开始
-        self.assertTrue(fetch._verify_piece(p, 11, 20, False)[0])
+        self.assertTrue(sections._verify_piece(p, 11, 20, False)[0])
 
     def test_short_audio_is_rejected(self):
         p = self.piece("short.mkv", 0, 10, audio_end=5)
-        ok, msg = fetch._verify_piece(p, 0, 10, False)
+        ok, msg = sections._verify_piece(p, 0, 10, False)
         self.assertFalse(ok)
         self.assertIn("音频", msg)
 
@@ -703,9 +703,9 @@ class Progress(unittest.TestCase):
 
 class Layers(unittest.TestCase):
     """依赖只往下走：cli → flow → stages → project / stitch / ranges / hls / progress → core。阶段之间互不引用。"""
-    ALLOWED = {"core": set(), "stitch": set(), "ranges": set(), "progress": set(), "hls": {"ranges", "progress"},
+    ALLOWED = {"core": set(), "stitch": set(), "ranges": set(), "progress": set(), "sections": {"core", "stitch"}, "hls": {"ranges", "progress"},
                "project": {"core"}, "doctor": {"core"},
-               "stages": {"core", "project", "stitch", "ranges", "hls", "progress"}, "flow": {"core", "project", "stages"},
+               "stages": {"core", "project", "stitch", "ranges", "hls", "progress", "sections"}, "flow": {"core", "project", "stages"},
                "cli": {"core", "doctor", "flow", "project"}}
 
     def test_imports_only_go_down(self):

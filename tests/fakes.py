@@ -1,0 +1,182 @@
+"""端到端测试用的假货：本机文件服务器（支持 Range，可以按需出错）和假的 yt-dlp。不联网，不下真视频。
+
+    with fakes.World() as w:
+        w.make("v.mp4", 60)                          # 做一个 60 秒、带 sidx 的测试视频
+        w.info = {"requested_formats": [w.fmt("v.mp4", vcodec="h264")]}
+        w.server.fault = lambda path, n: "cut:1000" if n == 2 else None
+        rc, out = w.taneko("init", "p", "https://x.test/v", "--section", "10-20", "--browser", "none")
+        rc, out = w.taneko("run", "p")               # 真的起一个 taneko 进程
+"""
+import http.server
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+
+# 假 yt-dlp：装成 `python -m yt_dlp`。行为由 FAKE_DIR/plan.json 决定，每次调用的参数追加到 FAKE_DIR/calls.jsonl
+YTDLP = r'''
+import json, os, pathlib, shutil, subprocess, sys, time
+base = pathlib.Path(os.environ["FAKE_DIR"]); a = sys.argv[1:]
+with open(base / "calls.jsonl", "a", encoding="utf-8") as f:
+    f.write(json.dumps(a) + "\n")
+plan = json.loads((base / "plan.json").read_text("utf-8"))
+if "--version" in a:
+    print("2026.10.26"); sys.exit(0)
+if plan.get("sleep"):
+    time.sleep(plan["sleep"])
+if plan.get("stderr"):
+    sys.stderr.write(plan["stderr"] + "\n")
+if plan.get("rc"):
+    sys.exit(plan["rc"])
+if "-j" in a:                                    # 只取信息
+    for info in plan["info"] if isinstance(plan["info"], list) else [plan["info"]]:
+        print(json.dumps(info))
+    sys.exit(0)
+opt = lambda k: a[a.index(k) + 1]
+out = pathlib.Path(opt("-P")) / opt("-o").replace("%(ext)s", "mkv").replace("%%", "%")
+if "--download-sections" in a:                   # 截一片：和真的一样靠 ffmpeg，-copyts 保留绝对时间
+    sec = lambda t: sum(float(v) * 60 ** i for i, v in enumerate(reversed(t.split(":"))))
+    s, e = map(sec, opt("--download-sections").lstrip("*").split("-"))
+    sys.exit(subprocess.call(["ffmpeg", "-v", "error", "-y", "-nostdin", "-ss", str(s), "-to", str(e), "-copyts",
+                              "-i", plan["source"], "-c", "copy", str(out)]))
+src = pathlib.Path(plan["source"]); n = src.stat().st_size     # 整条
+print("SIZES NA %d" % n, flush=True)
+print("GOT %d x" % n, flush=True)
+sys.exit(subprocess.call(["ffmpeg", "-v", "error", "-y", "-nostdin", "-i", str(src), "-c", "copy", str(out)]))
+'''
+
+
+class Server:
+    """本机文件服务器。fault(path, n)：第 n 次请求这个路径时怎么出错；返回 None（正常）、"403" / "500" 之类的状态码、
+    "norange"（不理会 Range，用 200 给整个文件）、"cut:N"（只给 N 字节就断开）、"hang:N"（先停 N 秒）。
+    log 是 [(路径, Range 头, 状态码)]。"""
+
+    def __init__(self, folder: Path):
+        self.folder, self.fault, self.log, self.count = folder, None, [], {}
+        outer, lock = self, threading.Lock()
+
+        class H(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self):
+                path = self.path.split("?")[0].lstrip("/")
+                with lock:
+                    outer.count[path] = n = outer.count.get(path, 0) + 1
+                how = (outer.fault(path, n) if outer.fault else None) or ""
+                f, rng = outer.folder / path, self.headers.get("Range")
+                code = int(how) if how.isdigit() else 404 if not f.is_file() else 206 if rng and how != "norange" else 200
+                body, head = b"", {}
+                if code in (200, 206):
+                    data = body = f.read_bytes()
+                    if code == 206:
+                        a, b = rng.split("=")[1].split("-")
+                        a, b = int(a), min(int(b or len(data) - 1), len(data) - 1)
+                        if a >= len(data) or b < a:
+                            code, body, head = 416, b"", {"Content-Range": "bytes */%d" % len(data)}
+                        else:
+                            body, head = data[a:b + 1], {"Content-Range": "bytes %d-%d/%d" % (a, b, len(data))}
+                outer.log.append((path, rng, code))
+                if how.startswith("hang:"):
+                    import time
+                    time.sleep(float(how[5:]))
+                self.send_response(code)
+                for k, v in head.items():
+                    self.send_header(k, v)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if how.startswith("cut:"):
+                    self.wfile.write(body[:int(how[4:])])
+                    self.close_connection = True
+                    return
+                try:
+                    self.wfile.write(body)
+                except OSError:
+                    pass
+
+            def log_message(self, *a):
+                pass
+        self.http = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.http.daemon_threads = True
+        self.url = "http://127.0.0.1:%d/" % self.http.server_port
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.http.shutdown()
+        self.http.server_close()
+
+
+class World:
+    """一个临时环境：文件服务器 + 假 yt-dlp + 空的 projects/。"""
+
+    def __init__(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="taneko-test-"))
+        self.files, self.projects = self.dir / "files", self.dir / "projects"
+        self.files.mkdir()
+        (self.dir / "py" / "yt_dlp").mkdir(parents=True)
+        (self.dir / "py" / "yt_dlp" / "__init__.py").write_text("", "utf-8")
+        (self.dir / "py" / "yt_dlp" / "__main__.py").write_text(YTDLP, "utf-8")
+        self.server = Server(self.files)
+        self.info, self.source, self.extra = {}, "", {}     # extra：假 yt-dlp 的 stderr / rc / sleep
+        self.env = dict(os.environ, FAKE_DIR=str(self.dir), TANEKO_PROJECTS=str(self.projects),
+                        PYTHONPATH=str(self.dir / "py"), PYTHONUTF8="1", no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.server.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    # ---------- 素材 ----------
+    def make(self, name: str, secs: int, audio=False, gop=2):
+        """做测试视频（.mp4 带 sidx，.webm 带 Cues，.m3u8 是 HLS）；audio=True 时只有声音（.m4a / .webm）。"""
+        out, ext = self.files / name, name.rsplit(".", 1)[1]
+        src = ["-f", "lavfi", "-i", "sine=frequency=440:duration=%d" % secs] if audio else [
+            "-f", "lavfi", "-i", "testsrc=size=64x64:rate=10:duration=%d" % secs]
+        if ext == "m3u8":
+            src += ["-f", "lavfi", "-i", "sine=frequency=440:duration=%d" % secs, "-c:a", "aac"]
+        vc = [] if audio else ["-c:v", "libvpx" if ext == "webm" else "libx264", "-g", str(gop * 10), "-keyint_min", str(gop * 10)]
+        if ext == "webm":
+            kind = (["-c:a", "libopus", "-cluster_time_limit", "2000"] if audio else ["-b:v", "200k"]) + ["-cues_to_front", "1"]
+        elif ext == "m3u8":
+            kind = ["-hls_time", str(gop), "-hls_playlist_type", "vod", "-hls_segment_filename", str(out)[:-5] + "_%03d.ts"]
+        else:
+            kind = (["-c:a", "aac", "-frag_duration", "2000000"] if audio else []) + ["-f", "mp4", "-movflags", "+dash+global_sidx"
+                                                                                    + ("" if audio else "+frag_keyframe")]
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-nostdin"] + src + vc + kind + [str(out)], check=True)
+        return out
+
+    def fmt(self, name: str, **kw) -> dict:
+        """yt-dlp 信息里的一个格式。只有声音的格式写 vcodec="none"。"""
+        ext = name.rsplit(".", 1)[1]
+        f = {"format_id": name.replace(".", "_"), "url": self.server.url + name, "ext": "mp4" if ext == "m3u8" else ext,
+             "protocol": "m3u8_native" if ext == "m3u8" else "https", "vcodec": "h264", "acodec": "none"}
+        return dict(f, **kw)
+
+    # ---------- 运行 ----------
+    def _plan(self):
+        (self.dir / "plan.json").write_text(json.dumps(dict(self.extra, info=self.info, source=str(self.source))), "utf-8")
+
+    def taneko(self, *argv, timeout=120, **env):
+        """跑一条 taneko 命令，返回 (退出码, 标准输出+标准错误)。"""
+        self._plan()
+        r = subprocess.run([sys.executable, str(REPO / "taneko.py")] + list(argv), env=dict(self.env, **env), timeout=timeout,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
+        return r.returncode, r.stdout
+
+    def start(self, *argv, **kw):
+        """在后台起一条 taneko 命令（用来测中途停掉），返回 Popen。"""
+        self._plan()
+        return subprocess.Popen([sys.executable, str(REPO / "taneko.py")] + list(argv), env=self.env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", **kw)
+
+    def calls(self) -> list:
+        """假 yt-dlp 每次被调用时的参数。"""
+        p = self.dir / "calls.jsonl"
+        return [json.loads(x) for x in p.read_text("utf-8").splitlines()] if p.exists() else []

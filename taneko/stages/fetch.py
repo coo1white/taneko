@@ -4,7 +4,7 @@
 - 整条视频（meta.json 没有 section.download）：交给 yt-dlp 直接下整个文件，它自己会续传，不切片、不拼接。
 - 一段（section.download，如 "4:13:00-5:08:00"）：先试按索引下载（ranges.py）：读文件自带的索引，只下这段的字节，
   速度和整条下载一样，断了接着下；下完无损切到这段并检查。格式没有索引（HLS、直播等）或加了 --sections 时，改用分段下载。
-- 分段下载：yt-dlp 截取片段靠 ffmpeg，很慢（约 2 倍实时），断了不能续传，所以像种子一样按“片”管理：
+- 分段下载（sections.py）：yt-dlp 截取片段靠 ffmpeg，很慢（约 2 倍实时），断了不能续传，所以像种子一样按“片”管理：
   把范围切成 chunk 秒的小片（默认 600 秒），每片带 -copyts 保留绝对时间戳单独下载，下完立刻校验视频和音频；
   重跑只补缺的片；全部下完后按关键帧无损拼接成 <name>.mkv，并检查视频和音频有没有断档。
   旧的“半截文件”（<name>.mkv 比应有的短）会被当作种子接着用，不用从头来。
@@ -13,30 +13,12 @@
 import json
 import shutil
 import subprocess
-import threading
 import time
 from pathlib import Path
 
-from .. import hls, progress, ranges, stitch
+from .. import hls, progress, ranges, sections, stitch
 from ..core import Stage, die, span, tool_cmd
 from ..project import find_video, load_meta, project_dir
-
-
-def _s2t(x) -> str:
-    x = int(x)
-    return "%d:%02d:%02d" % (x // 3600, x % 3600 // 60, x % 60)
-
-
-def video_duration(path: Path):
-    exe = shutil.which("ffprobe")
-    if not exe:
-        return None
-    r = subprocess.run([exe, "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(path)],
-                       capture_output=True, text=True)
-    try:
-        return float(r.stdout.strip())
-    except ValueError:
-        return 0.0
 
 
 def expected_duration(meta: dict):
@@ -53,32 +35,8 @@ def done(d: Path, meta: dict) -> bool:
     exp = expected_duration(meta)
     if not v or (exp is not None and (d / "_parts").exists()):
         return False
-    dur = video_duration(v)
+    dur = stitch.video_duration(v)
     return exp is None or dur is None or stitch.duration_ok(dur, exp)
-
-
-def _verify_piece(path: Path, a: float, b: float, last: bool):
-    """返回 (ok, 说明)。视频要从 a 之前的关键帧开始、到 b 结束；有音频的话，音频也要盖住 a 到 b。"""
-    if not path.exists():
-        return False, "文件不存在"
-    pk = stitch.video_packets(path)
-    if not pk:
-        return False, "没有视频包"
-    first, end = pk[0][0], pk[-1][0]
-    if not pk[0][1]:
-        return False, "第一帧不是关键帧"
-    if first < a - 15 or first > a + 0.6:
-        return False, "起点 %.1f 秒与预期 %.1f 秒不符（-copyts 没生效，或这一片是别的范围）" % (first, a)
-    tol = 6 if last else 3
-    if end < b - tol:
-        return False, "视频没下完整：结尾 %.1f 秒，应到 %.1f 秒" % (end, b)
-    ap = stitch.audio_packets(path)
-    if ap:
-        if ap[0][0] > a + 1.0:
-            return False, "音频起点 %.1f 秒，晚于 %.1f 秒" % (ap[0][0], a)
-        if ap[-1][0] + ap[-1][1] < b - tol:
-            return False, "音频没下完整：结尾 %.1f 秒，应到 %.1f 秒" % (ap[-1][0] + ap[-1][1], b)
-    return True, "%.1f 秒 → %.1f 秒%s" % (first, end, "" if ap else "（没有音频）")
 
 
 CONNECTIONS_HELP = "一个文件同时开几条连接（默认 1，或 meta.json 的 fetch.connections）；建议 4，开太多容易被限速或 403"
@@ -117,7 +75,7 @@ class _Job:
 
     def piece(self, path: Path, ta: float, tb: float) -> int:
         cmd = self.ytdlp + ["-q", "--no-warnings"] + self.cookies + self.conn + [
-            "-f", self.fmt, "--download-sections", "*%s-%s" % (_s2t(ta), _s2t(tb)),
+            "-f", self.fmt, "--download-sections", "*%s-%s" % (sections.s2t(ta), sections.s2t(tb)),
             "--downloader-args", "ffmpeg_i:-copyts", "--merge-output-format", "mkv",
             "-P", str(self.parts), "-o", path.stem + ".%(ext)s", self.url]
         return subprocess.call(cmd)
@@ -258,131 +216,19 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
     print("完成：%s" % j.out)
 
 
-def _plan(j: _Job, w0: float, w1: float, seed: Path):
-    """已有的成品或半截文件，以及分片计划。返回 (plan, use_seed)；成品已完整时返回 (None, False)。"""
-    expected = w1 - w0
-    if j.out.exists() and not seed.exists():
-        dur = video_duration(j.out) or 0.0
-        if stitch.duration_ok(dur, expected) and not j.a.force:
-            ok, msg = stitch.verify(j.out, expected_s=expected)
-            print("%s 已经存在且完整：%s" % (j.out.name, msg))
-            return None, False
-        shutil.move(str(j.out), str(seed))
-        print("发现半截文件 %s（%.1f 分钟），作为种子接着用" % (j.out.name, dur / 60))
-    seed_dur = 0.0
-    if seed.exists() and not j.a.no_seed:
-        pk = stitch.video_packets(seed)
-        seed_dur = (pk[-1][0] - pk[0][0]) if pk else 0
-    use_seed = seed_dur > 30
-    if seed.exists() and not use_seed:
-        seed.unlink()
-    start = int(max(w0, w0 + seed_dur - 25) if use_seed else w0)  # 种子后面留 25 秒重叠，用来对齐
-    plan, b = [], start
-    while b < w1 - 3:
-        e = min(b + j.a.chunk, w1)
-        plan.append({"i": len(plan), "a": b, "b": e, "file": j.parts / ("p%d.mkv" % len(plan)), "last": e >= w1 - 0.5})
-        b = e
-    if not plan:
-        die("没有需要下载的范围")
-    return plan, use_seed
-
-
-def _probe(j: _Job, a0: float) -> float:
-    """先用 20 秒小片试探：确认 -copyts 真的保留了绝对时间戳。返回 a0 之前最近的关键帧（秒）。"""
-    probe = j.parts / "probe.mkv"
-    probe.unlink(missing_ok=True)
-    print("先试探 20 秒，确认时间戳正常……")
-    rc = j.piece(probe, a0, a0 + 20)
-    pk = stitch.video_packets(probe) if probe.exists() else []
-    if rc != 0 or not pk:
-        die("试探失败（退出码 %s）。看上面 yt-dlp 的报错：常见原因是网络、cookies 过期或格式不存在（用 yt-dlp -F 看有哪些格式）。" % rc)
-    if pk[0][0] < a0 - 15:
-        die("-copyts 没有生效：试探片的起点是 %.1f 秒，应约为 %.0f 秒。请升级 yt-dlp 和 ffmpeg 后重试。" % (pk[0][0], a0))
-    probe.unlink()
-    print("  时间戳正常（起点 %.1f 秒）" % pk[0][0])
-    return pk[0][0]
-
-
-def _download(j: _Job, plan: list, pending: list) -> None:
-    """下载缺的片；每片失败自动重试，还失败就停下，已完成的不会丢。"""
-    lock, failed = threading.Lock(), []
-
-    def work(p):
-        for attempt in range(1, j.a.retries + 1):
-            t0 = time.time()
-            with lock:
-                print("[%d/%d] 第 %d 片 %s → %s（第 %d 次尝试）" % (p["i"] + 1, len(plan), p["i"], _s2t(p["a"]), _s2t(p["b"]), attempt))
-            rc = j.piece(p["file"], p["a"], p["b"])
-            ok, msg = _verify_piece(p["file"], p["a"], p["b"], p["last"]) if rc == 0 else (False, "退出码 %s" % rc)
-            with lock:
-                print("   第 %d 片%s（%s）" % (p["i"], "完成，用时 %.0f 秒" % (time.time() - t0) if ok else "失败", msg))
-            if ok:
-                return
-            p["file"].unlink(missing_ok=True)
-            time.sleep(5 * attempt)
-        failed.append(p["i"])
-
-    from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(max_workers=max(1, j.a.jobs)) as ex:
-        list(ex.map(work, pending))
-    if failed:
-        die("还有 %d 片没下成功（第 %s 片）。已完成的不会丢，重跑同一条命令会接着补。" % (len(failed), "、".join(map(str, sorted(failed)))))
-
-
-def _finish(j: _Job, plan: list, seed: Path, use_seed: bool, expected: float) -> None:
-    """拼接、检查，通过了才替换成品并清理分片。"""
-    print("全部下完，开始拼接……")
-    tmp = j.parts / "_out.mkv"
-    try:
-        stitch.assemble(tmp, [p["file"] for p in plan], seed=seed if use_seed else None, workdir=j.parts)
-    except RuntimeError as e:
-        die("拼接失败：%s\n分片都还在 %s，不会丢。" % (e, j.parts))
-    ok, msg = stitch.verify(tmp, expected_s=expected)
-    print("拼接结果：" + msg)
-    if not ok:
-        die("拼接结果没通过检查，已保留在 %s 和各分片，不会覆盖。可以加 --force 重新下载有问题的范围。" % tmp)
-    shutil.move(str(tmp), str(j.out))
-    if not j.a.keep:
-        for f in [p["file"] for p in plan] + list(j.parts.glob("_*")) + list(j.parts.glob("r_*")) + list(j.parts.glob("h_*")) + [seed]:
-            f.unlink(missing_ok=True)
-        try:
-            j.parts.rmdir()
-        except OSError:
-            pass
-    print("完成：%s" % j.out)
-
-
 def cmd_fetch(a) -> None:
     j = _Job(a)
     if not j.sec.get("download"):
         return _fetch_whole(j)
     w0, w1 = span(j.sec["download"])
     if not a.sections and not (j.parts / "seed.mkv").exists():
-        if j.out.exists() and not a.force and stitch.duration_ok(video_duration(j.out) or 0.0, w1 - w0):
+        if j.out.exists() and not a.force and stitch.duration_ok(stitch.video_duration(j.out) or 0.0, w1 - w0):
             return print("%s 已经存在且完整：%s" % (j.out.name, stitch.verify(j.out, expected_s=w1 - w0)[1]))
         try:
             return _fetch_ranges(j, w0, w1)
         except ranges.NoIndex as e:
             print("不能按索引下载（%s），改用分段下载" % e)
-    print("下载范围 %s → %s（约 %.1f 分钟），格式 %s，每片 %d 秒" % (_s2t(w0), _s2t(w1), (w1 - w0) / 60, j.fmt, a.chunk))
-    j.parts.mkdir(exist_ok=True)
-    seed = j.parts / "seed.mkv"
-    plan, use_seed = _plan(j, w0, w1, seed)
-    if plan is None:
-        return
-    pending = []
-    for p in plan:
-        if not (p["file"].exists() and _verify_piece(p["file"], p["a"], p["b"], p["last"])[0]):
-            p["file"].unlink(missing_ok=True)
-            pending.append(p)
-    print("共 %d 片，已完成 %d 片，还要下 %d 片" % (len(plan), len(plan) - len(pending), len(pending)))
-    if pending and len(pending) == len(plan):
-        k = _probe(j, plan[0]["a"])
-        if not use_seed and k < plan[0]["a"]:
-            plan[0]["a"] = k        # 第一片从关键帧开始下：音频也从这里开始，开头不会没声音
-    if pending:
-        _download(j, plan, pending)
-    _finish(j, plan, seed, use_seed, w1 - w0)
+    sections.fetch(j, w0, w1)
 
 
 def args(p) -> None:
