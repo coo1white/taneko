@@ -22,6 +22,14 @@ class HttpAddress(unittest.TestCase):
             w.info = {"requested_formats": [w.fmt("v.mp4", protocol="http"), w.fmt("a.m4a", vcodec="none", acodec="aac")]}
             self.assertNotIn("改用分段下载", self.run_it(w))
 
+    def test_a_user_name_in_the_address(self):
+        """Python 认不出 http://用户名:密码@网站/ 这种地址；分段下载（ffmpeg）认得，所以交给它。别处的 @ 不算。"""
+        for url, how in (("//me:pw@127.0.0.1", True), ("//127.0.0.1", False)):
+            with self.subTest(url), fakes.World() as w:
+                w.source = w.make("v.mp4", 40)
+                w.info = w.fmt("v.mp4", protocol="http", url=w.server.url.replace("//127.0.0.1", url) + "v.mp4?to=a@b")
+                self.assertEqual("改用分段下载" in self.run_it(w), how)
+
 
 if __name__ == "__main__":
     unittest.main()

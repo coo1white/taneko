@@ -176,7 +176,7 @@ def _formats(j: _Job) -> list:
     fs = info.get("requested_formats") or [info]
     j.hls = any("m3u8" in str(f.get("protocol")) for f in fs)
     for f in fs:
-        if f.get("protocol") not in ("https", "http", "m3u8_native", "m3u8") or not f.get("url"):
+        if f.get("protocol") not in ("https", "http", "m3u8_native", "m3u8") or not f.get("url") or re.match(r"\w+://[^/?#]*@", f["url"]):    # 用户名:密码@网站：只有 ffmpeg 认
             raise ranges.NoIndex("格式 %s 不是能按字节读的单个文件，也不是 HLS 播放列表" % f.get("format_id"))
     return fs
 
