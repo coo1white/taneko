@@ -98,6 +98,16 @@ class EveryFrame(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("源视频自己有", out)
 
+    def test_the_site_lacks_the_very_first_segment(self):
+        """整个播放列表的第一片网站上就没有：ffmpeg 从第二片开始算 0 秒，要 11-21 秒会得到 13-23 秒。连着两次缺的一样也不能收下。"""
+        self.encode("h", secs=30, extra=["-bf", "0"])
+        self.w.source, self.w.info = self.w.server.url + "h.m3u8", self.w.fmt("h.m3u8", acodec="aac")
+        (self.w.files / "h_000.ts").unlink()
+        self.w.taneko("init", "p", "https://x.test/v", "--browser", "none", "--section", "11-21")
+        rc, out = self.w.taneko("fetch", "p", "--sections")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("服务器没给", out)
+
     def test_wrong_every_time_in_a_different_way(self):
         """服务器很忙，每次都有别的一小段没给：不能收下，说清楚没下成功。"""
         self.encode("h", secs=20, extra=["-bf", "0"])

@@ -127,8 +127,9 @@ def _download(j, plan: list, pending: list) -> None:
                 print("[%d/%d] 第 %d 片 %s → %s（第 %d 次尝试）" % (p["i"] + 1, len(plan), p["i"], s2t(p["a"]), s2t(p["b"]), attempt))
             was, (rc, lost) = lost, j.piece(p["file"], p["a"], p["b"] + 0.3 * (not p["last"]))     # 多要一点：后一片的声音常晚几包才开始
             ok, msg = _verify_piece(p["file"], p["a"], p["b"], p["last"]) if rc == 0 else (False, "退出码 %s" % rc)
-            if ok and lost and lost != was:     # 连着两次缺的一模一样，才算网站上就没有。缺的是第一小段时，时间会整个错开，检查看不出来
-                ok, msg = False, "中间有一小段服务器没给"
+            # 连着两次缺的一模一样，才算网站上就没有。缺的是整个视频的第一小段时，时间会整个错开，检查看不出来，不能收下
+            if ok and lost and (lost != was or "Segment 0 of" in lost):
+                ok, msg = False, "视频开头的一小段服务器没给，时间会错开" if "Segment 0 of" in lost else "中间有一小段服务器没给"
             ok = ok or (msg == before and msg.startswith("音频"))     # 再下一次还是停在同一处：源视频自己就没有声音
             with lock:
                 print("   第 %d 片%s（%s）" % (p["i"], "完成，用时 %.0f 秒" % (time.time() - t0) if ok else "失败", msg))
