@@ -185,7 +185,12 @@ def _ranges_once(j: _Job, w0: float, w1: float) -> None:
         files.append((dst, f.get("vcodec") not in (None, "none")))
         j.parts.mkdir(exist_ok=True)
         print("按播放列表下载格式 %s" % f["format_id"], flush=True)
-        t0 = hls.download(hls.opener(f.get("http_headers")), f["url"], dst, a, w1, log=lambda m: print(m, flush=True))
+        try:
+            t0 = hls.download(hls.opener(f.get("http_headers")), f["url"], dst, a, w1, log=lambda m: print(m, flush=True))
+        except ranges.Refused:
+            raise
+        except OSError as e:
+            die("下载中断：%s。已下的部分在 %s，重跑同一条命令会接着下。" % (e, j.parts))
         if files[-1][1] or len(fs) == 1:   # 分片里的时间戳可能不从 0 算：用视频第一片对齐播放列表的时间
             pk = stitch.video_packets(dst) or stitch.audio_packets(dst)
             shift, a = (pk[0][0] - t0 if pk else 0.0), min(a, t0)

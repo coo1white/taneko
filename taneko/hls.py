@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import contextlib
+import http.client
 import json
 import re
 import shutil
@@ -22,6 +23,8 @@ def opener(headers=None, timeout=60):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=dict(headers or {})), timeout=timeout) as r:
                 return r.read()
+        except http.client.HTTPException as e:      # 传到一半断开；它不是 OSError，换成 OSError 才会重试
+            raise OSError("连接断开（%r）" % e) from e
         except urllib.error.HTTPError as e:
             if e.code == 403:
                 raise Refused("服务器拒绝了这个地址（HTTP 403）") from e

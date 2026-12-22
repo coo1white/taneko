@@ -55,6 +55,24 @@ class Hls(unittest.TestCase):
         return rc, out, self.w.projects / "p" / "p.mkv"
 
     # ---------- 断线、状态文件 ----------
+    def test_cut_connection_is_retried(self):
+        self.encode("h")
+        self.w.server.fault = lambda p, n: "cut:1000" if p == "h_006.ts" and n == 1 else None
+        rc, out, mkv = self.fetch("10-20")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.server.count["h_006.ts"], 2)
+        pk = stitch.video_packets(mkv)
+        self.assertAlmostEqual(pk[-1][0] - pk[0][0], 10, delta=0.3)
+
+    def test_giving_up_says_rerun_and_rerun_continues(self):
+        self.encode("h")
+        self.w.server.fault = lambda p, n: "500" if p == "h_007.ts" and n <= 3 else None
+        rc, out, _ = self.fetch("10-20")
+        self.assertEqual(rc, 1)
+        self.assertIn("重跑同一条命令会接着下", out)
+        rc, out, _ = self.fetch("10-20")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("已有 2 / 5 片", out)
 
     def test_broken_state_file_does_not_block_reruns(self):
         self.encode("h")
