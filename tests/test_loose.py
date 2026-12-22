@@ -48,6 +48,23 @@ class Loose(Base, unittest.TestCase):
     def test_last_seconds_missing(self):
         self.assertIn("结尾", self.bad_pieces({}, {"v": "trim=0:33", "a": "atrim=0:33"}))
 
+    def test_last_sound_missing(self):
+        """最后 3 秒多没有声音，要说出来；每秒 1 帧（幻灯片、网课）时也一样。"""
+        for i, v in enumerate(("null", "fps=1")):
+            with self.subTest(v):
+                quick = "-tune", "zerolatency"          # 不然每秒 1 帧时，画面和声音在文件里隔得太远，ffmpeg 从中间找不到声音
+                self.w.source = self.src("v.mkv", *quick, secs=40, gop=5, v=v)
+                self.w.info = self.w.fmt("v.mkv", protocol="http_dash_segments")
+                self.w.extra = {"piece_source": str(self.src("bad.mkv", *quick, secs=40, gop=5, v=v, a="atrim=0:34.5"))}
+                self.ok("init", "s%d" % i, "https://x.test/v", "--browser", "none", "--section", "2-38")
+                rc, out = self.w.taneko("run", "s%d" % i)
+                self.assertEqual(rc, 1, out)
+                self.assertRegex(out, "空白|结尾的声音")
+                self.w.extra = {}
+                self.ok("run", "s%d" % i)           # 重跑就补上
+                self.w.source = self.src("early.mkv", *quick, secs=40, gop=5, v=v, a="atrim=0:34.5")
+                self.ok("fetch", "s%d" % i, "--force")      # 源视频自己就这样：照样算下完
+
     def test_source_ends_a_little_early(self):
         """要到 30 秒，视频只有 27 秒：差得不多，照样算下完。"""
         self.sections(secs=27)

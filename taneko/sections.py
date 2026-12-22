@@ -205,8 +205,10 @@ def _finish(j, plan: list, seed: Path, use_seed: bool, expected: float) -> None:
     ok, msg = stitch.verify(tmp, expected_s=expected, own=_own(j, plan, zero))
     # 开头晚了才有声音、结尾早停了几秒，也要看是不是源视频就这样。旧的半截文件开头常有几秒没声音，不算
     late = 0 if use_seed and ap or not stitch.kind(plan[0]["file"])["audio"] else ap[0][0] - out[0][0] if ap else 20
-    for kind, a, b, text in ("a", 0, late, "开头的声音没下到"), ("v", end, plan[-1]["b"] - zero, "结尾差 %.1f 秒没下到" % (plan[-1]["b"] - last[-1][0])):
-        if ok and b - a > max(1, 4 * stitch.frame_period(last)) and not _own(j, plan, zero)(kind, a, b):
+    few, stop = max(1, 4 * stitch.frame_period(last)), plan[-1]["b"] - zero
+    for kind, a, b, most, text in (("a", 0, late, few, "开头的声音没下到"), ("v", end, stop, few, "结尾差 %.1f 秒没下到" % (stop - end)),
+                                   ("a", sum(ap[-1]) - out[0][0] if ap else stop, stop, 1, "结尾的声音没下到")):
+        if ok and b - a > most and not _own(j, plan, zero)(kind, a, b):
             ok, msg = False, msg + "；" + text
     print("拼接结果：" + msg)
     if not ok:
