@@ -51,8 +51,14 @@ class NotServed(OSError):
 
 
 class _Login(urllib.request.HTTPCookieProcessor, urllib.request.HTTPRedirectHandler):
-    """登录信息只给它所属的网站，跳转之后重新判断。请求头里的 Cookie（旧的 yt-dlp 这样写）没说属于谁，不发。Authorization 只给原来的网站，从 http 换成 https 也算（和 yt-dlp 一样）；代理的密码只给代理。"""
+    """登录信息只给它所属的网站，每个请求（跳转过去的也算）都重新判断。请求头里的 Cookie（旧的 yt-dlp 这样写）没说属于谁，不发。Authorization 只给第一个请求去的网站，从 http 换成 https 也算（和 yt-dlp 一样）；代理的密码只给代理。"""
+    home = None
+
     def http_request(self, req):
+        here = urllib.parse.urlsplit(req.full_url)[:2]
+        self.home = self.home or here       # 播放列表的分片可能在别的网站上：列表被转走了，或里面就这样写
+        if here not in (self.home, ("https", self.home[1])):
+            req.remove_header("Authorization")
         req.remove_header("Cookie")
         return super().http_request(req)
     https_request = http_request
@@ -60,9 +66,6 @@ class _Login(urllib.request.HTTPCookieProcessor, urllib.request.HTTPRedirectHand
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
         new.remove_header("Proxy-authorization")    # 新地址还要走代理的话，urllib 会再加上
-        (old, host), (to, there) = urllib.parse.urlsplit(req.full_url)[:2], urllib.parse.urlsplit(newurl)[:2]
-        if host != there or to not in (old, "https"):
-            new.remove_header("Authorization")
         return new
 
 

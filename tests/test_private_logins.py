@@ -59,6 +59,21 @@ class Headers(unittest.TestCase):
                 with self.subTest(urls=urls, name=name):
                     self.assertEqual(self.ask(urls, {name: x}, 2), want)
 
+    def test_authorization_of_a_playlist_whose_pieces_are_elsewhere(self):
+        """播放列表的每一片都是另发的请求，不算跳转：列表被转到别的网站，或者里面写着别的网站时，那里的每一片也不能带。回到原来的网站还带。"""
+        start, moved, x = A + "/v/i.m3u8", OTHER + "/w/i.m3u8", "Bearer x"
+        for to, home, lines, want in ((moved, moved, ("0.ts", "1.ts"), [x, None, None, None]),       # 列表被转走，相对地址跟着它
+                                      (moved, moved, (A + "/0.ts", "1.ts"), [x, None, x, None]),
+                                      (None, start, (OTHER + "/0.ts", "1.ts"), [x, None, x]),
+                                      (None, start, (A + ":8443/0.ts", "http://a.example.test/1.ts"), [x, None, None]),
+                                      (None, "http" + start[5:], ("0.ts", A + "/1.ts"), [x, x, x])):
+            first = start if to or home == start else home
+            with self.subTest(to=to, lines=lines), network({first: to}, {home: (LIST % lines).encode()}) as net:
+                get = hls.opener({"authorization": x})
+                for _, _, url in hls.load(get, first, 0, 9)[1]:
+                    get(url)
+                self.assertEqual([s[2] for s in net.seen], want)
+
     def test_proxy_password_stays_at_the_proxy(self):
         """第一个地址走代理，跳转到的地址不走。"""
         env = {k: "" for k in os.environ if k.lower().endswith("_proxy")}
