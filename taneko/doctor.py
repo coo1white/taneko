@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """doctor：检查这台机器能不能跑 taneko，缺什么就说怎么装。只读，不改任何东西。"""
 from __future__ import annotations
 
@@ -10,14 +9,13 @@ from . import core
 # 每个平台的装法：win32 / darwin / 其他（Linux）
 HOW = {
     "ffmpeg": ("winget install Gyan.FFmpeg", "brew install ffmpeg", "sudo apt install ffmpeg"),
-    "yt-dlp": ("winget install yt-dlp.yt-dlp", "brew install yt-dlp", "python3 -m pip install -U yt-dlp"),
+    "yt-dlp": ("winget install yt-dlp.yt-dlp", "brew install yt-dlp", 'pipx install "yt-dlp[default]"'),
     "deno": ("winget install DenoLand.Deno", "brew install deno", "curl -fsSL https://deno.land/install.sh | sh"),
 }
 
 
 def _how(tool: str, platform: str) -> str:
-    win, mac, linux = HOW[tool]
-    return win if platform == "win32" else mac if platform == "darwin" else linux
+    return HOW[tool][{"win32": 0, "darwin": 1}.get(platform, 2)]
 
 
 def _version(cmd: list):
@@ -32,10 +30,8 @@ def _version(cmd: list):
 
 def checks(platform: str = sys.platform) -> list:
     """[(是否必须, 名字, 通过与否, 说明)]。"""
-    out = []
     py = sys.version_info
-    out.append((True, "Python", py >= (3, 11), "%d.%d.%d" % py[:3] if py >= (3, 11) else
-                "%d.%d，需要 3.11 或更新（推荐 3.12）" % py[:2]))
+    out = [(True, "Python", py >= (3, 11), "%d.%d.%d" % py[:3] + "，需要 3.11 或更新（推荐 3.12）" * (py < (3, 11)))]
     for exe, ver, tool in (("ffmpeg", "-version", "ffmpeg"), ("ffprobe", "-version", "ffmpeg"), ("deno", "--version", "deno")):
         p = shutil.which(exe)
         v = _version([p, ver]) if p else None

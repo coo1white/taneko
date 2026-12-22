@@ -1,9 +1,9 @@
-# -*- coding: utf-8 -*-
 """项目：projects/<名字>/ 文件夹和里面的 meta.json。"""
 from __future__ import annotations
 
 import glob
 import json
+import re
 from pathlib import Path
 
 from .core import PROJECTS, die, span
@@ -11,28 +11,23 @@ from .core import PROJECTS, die, span
 DEPTH = 3  # 项目可以放在 projects/ 下最多 3 层，例如 projects/<系列>/<项目>/
 
 
-def _hidden(d: Path) -> bool:
-    return any(part.startswith(("_", ".")) for part in d.relative_to(PROJECTS).parts)
-
-
-def _find(pattern: str) -> list:
+def dirs(pattern: str = "*") -> list:
     """projects/ 下各层里匹配 <pattern>/meta.json 的文件夹（跳过 _ 和 . 开头的）。"""
-    if not PROJECTS.is_dir():
-        return []
-    hits = []
-    for depth in range(DEPTH):
-        hits += [m.parent for m in PROJECTS.glob("/".join(["*"] * depth + [pattern, "meta.json"]))]
-    return sorted(d for d in hits if not _hidden(d))
+    hits = [m.parent for depth in range(DEPTH) for m in PROJECTS.glob("/".join(["*"] * depth + [pattern, "meta.json"]))]
+    return sorted(d for d in hits if not any(part.startswith(("_", ".")) for part in d.relative_to(PROJECTS).parts))
 
 
 def project_dir(ref: str) -> Path:
-    """ref 是路径（含 / 或 \\，或 .）就直接用；否则按名字在 projects/ 下找。"""
+    """ref 是路径（含 / 或 \\，或 .）就直接用，没有再到 projects/ 下找；否则按名字在 projects/ 下找。"""
+    if not ref.strip():
+        die("项目名是空的。taneko status 会列出所有项目")
     if ref in (".", "..") or "/" in ref or "\\" in ref:
         d = Path(ref).resolve()
-        if not (d / "meta.json").exists():
-            die("%s 里没有 meta.json，不是项目文件夹" % d)
-        return d
-    hits = _find(glob.escape(ref))
+        for hit in (d, (PROJECTS / ref.replace("\\", "/")).resolve()):    # 后一个：init 时写的带分组的名字
+            if (hit / "meta.json").exists():
+                return hit
+        die("%s 里没有 meta.json，不是项目文件夹" % d)
+    hits = dirs(glob.escape(ref))
     if not hits:
         die("在 %s 下找不到项目 %s（找了 %d 层；也可以直接给项目文件夹的路径）" % (PROJECTS, ref, DEPTH))
     if len(hits) > 1:
@@ -45,14 +40,16 @@ def create(name: str, url: str, section=None, browser=None) -> Path:
     parts = name.replace("\\", "/").strip("/").split("/")
     if len(parts) > DEPTH or any(not p or p in (".", "..") or p.startswith(("_", ".")) for p in parts):
         die("项目名 %s 不行：最多 %d 层，每层不能为空，也不能以 _ 或 . 开头" % (name, DEPTH))
+    if any(re.search(r'[<>:"|?*\x00-\x1f]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)', p, re.I) for p in parts):
+        die("项目名 %s 不行，它也是文件名：不能有 < > : \" | ? *，不能以点或空格结尾，也不能叫 con、nul 之类" % name)
     url = url.strip().strip("\"'“”‘’")   # 复制网址时常带上引号
     if not url.startswith(("http://", "https://")):
         die("%s 不像视频地址，要以 https:// 开头" % url)
     if section:
         span(section)
-    same = _find(glob.escape(parts[-1]))
+    same = dirs(glob.escape(parts[-1]))
     if same:
-        die("已经有叫 %s 的项目：%s。换个名字，或者直接 run 它" % (parts[-1], same[0]))
+        die("已经有叫 %s 的项目：%s。换个名字，或者直接 run 它；网址或时间写错了，改里面的 meta.json" % (parts[-1], same[0]))
     d = PROJECTS.joinpath(*parts)
     meta = {"source_url": url, "section": {"name": parts[-1]}}
     if section:
@@ -65,19 +62,25 @@ def create(name: str, url: str, section=None, browser=None) -> Path:
 
 
 def load_meta(d: Path) -> dict:
-    return json.loads((d / "meta.json").read_text("utf-8-sig"))
+    """读 meta.json；手改时写坏了就说清楚哪里不对。"""
+    f = d / "meta.json"
+    try:
+        meta = json.loads(f.read_text("utf-8-sig"))
+    except json.JSONDecodeError as e:
+        die("%s 第 %d 行附近写错了，%s" % (f, e.lineno, "路径里的 \\ 要写成 / 或者 \\\\" if "escape" in e.msg
+                                         else "看看是不是多了或少了逗号、引号、括号"))
+    except (OSError, UnicodeDecodeError) as e:
+        die("%s 读不了（要存成 UTF-8 编码）：%s" % (f, e))
+    if not isinstance(meta, dict) or any(not isinstance(meta.get(k) or {}, dict) for k in ("section", "fetch")):
+        die("%s 写得不对：整个文件、section 和 fetch 都要用大括号 { } 括起来" % f)
+    return meta
 
 
 def save_meta(d: Path, meta: dict) -> None:
     (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", "utf-8")
 
 
-def find_video(d: Path, meta: dict):
-    files = [f for f in d.glob(meta.get("video_glob", "*.mkv")) if not f.name.endswith(".part")]
-    files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-    return files[0] if files else None
-
-
-def dirs() -> list:
-    """所有项目文件夹。"""
-    return _find("*")
+def video_path(d: Path, meta: dict) -> Path:
+    """成品的位置（只在这里定义一次）。文件夹里别的 .mkv 不算，例如 yt-dlp 合并到一半留下的 <name>.temp.mkv。"""
+    name = (meta.get("section") or {}).get("name") or (meta.get("fetch") or {}).get("name") or "video"
+    return d / (str(name) + ".mkv")

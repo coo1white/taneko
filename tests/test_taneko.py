@@ -4,14 +4,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT))
-TMP = Path(tempfile.mkdtemp())
-os.environ["TANEKO_ROOT"] = str(TMP)
-os.environ["TANEKO_PROJECTS"] = str(TMP / "projects")     # 自己设过这个变量的人，测试也不能动他的视频
+import fakes  # noqa: E402
+TMP = Path(tempfile.mkdtemp(dir=fakes.MADE))
 from taneko import cli, core, doctor, flow, project  # noqa: E402
-from taneko import hls, progress, ranges, stitch  # noqa: E402
+from taneko import hls, progress, ranges, sections, stitch, whole  # noqa: E402
 from taneko.stages import fetch  # noqa: E402
-core.PROJECTS = project.PROJECTS = TMP / "projects"     # 别的测试先引用过 core 时，上面两行就晚了
 
 def make_project(name, meta):
     d = core.PROJECTS / name
@@ -28,17 +27,14 @@ def make_video(path, secs):
 class OnlyTemporaryFolders(unittest.TestCase):
     """测试会建项目、删项目：只能在临时文件夹里。以前设了 TANEKO_PROJECTS 再跑测试，会删掉真的视频。"""
 
-    def test_projects_are_in_the_temporary_folder(self):
-        self.assertEqual((core.PROJECTS, project.PROJECTS), (TMP / "projects", TMP / "projects"))
-
     def test_running_the_tests_keeps_real_projects(self):
         real = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, real)
         for name in ("series", "other", "_old", "conn", "init-group"):
             (real / name).mkdir()
             (real / name / "video.mkv").write_text("fake")
-        # 先引用 core，再跑会删文件夹的那几组测试
-        code = ("import sys, unittest; sys.path.insert(0, %r); from taneko import core; "
+        # 跑会删文件夹的那几组测试
+        code = ("import sys, unittest; sys.path.insert(0, %r); "
                 "unittest.main('tests.test_taneko', argv=['x', 'Lookup', 'Init', 'Connections'])" % str(ROOT))
         r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env={**os.environ, "TANEKO_PROJECTS": str(real)},
                            capture_output=True, text=True)
@@ -159,7 +155,7 @@ class Doctor(unittest.TestCase):
 
 class Flow(unittest.TestCase):
     def meta(self, **kw):
-        m = {"source_url": "u", "video_glob": "*.mkv", "section": {"download": "0:00:00-0:00:10", "name": "g"}}
+        m = {"source_url": "u", "section": {"download": "0:00:00-0:00:10", "name": "g"}}
         m.update(kw)
         return m
 
@@ -186,6 +182,7 @@ class Flow(unittest.TestCase):
         make_video(d / "g.mkv", 10)
         self.assertTrue(flow.STAGES["fetch"].done(d, project.load_meta(d)))
         (d / "_parts").mkdir()
+        (d / "_fetch.json").unlink()        # 旧版本留下的、没下完的项目：没有记录
         self.assertFalse(flow.STAGES["fetch"].done(d, project.load_meta(d)))
 
 class Init(unittest.TestCase):
@@ -207,7 +204,7 @@ class Init(unittest.TestCase):
         d = project.project_dir("g3")
         meta = project.load_meta(d)
         self.assertEqual(meta["section"], {"name": "g3", "download": "4:13:00-4:14:00"})
-        self.assertEqual(flow.plan(meta), ["fetch"])
+        self.assertEqual(list(flow.STAGES), ["fetch"])
         self.assertEqual(fetch.expected_duration(meta), 60)
         self.assertNotIn("fetch", meta)   # 浏览器用默认的 firefox
 
@@ -216,6 +213,7 @@ class Init(unittest.TestCase):
         d = project.project_dir("ck")
         meta = project.load_meta(d); meta["fetch"] = {"browser": "chrome", "cookies": "c.txt"}
         project.save_meta(d, meta)
+        (d / "c.txt").write_text("", "utf-8")
         a = SimpleNamespace(project="ck", format=None, browser=None, cookies=None)
         self.assertEqual(fetch._Job(a).cookies, ["--cookies", str(d / "c.txt")])
         a.cookies = str(d / "c.txt")                        # 命令行给绝对路径也行
@@ -269,16 +267,14 @@ class Connections(unittest.TestCase):
 
     def test_args_reach_both_yt_dlp_commands(self):
         j, seen = self.job(meta_conn=4), []
-        real = fetch.subprocess.call
-        fetch.subprocess.call = lambda cmd, *a, **k: seen.append(cmd) or 0
+        real = fetch.subprocess.run
+        fetch.subprocess.run = lambda cmd, *a, **k: seen.append(cmd) or SimpleNamespace(returncode=0, stderr=b"")
         try:
             j.piece(j.parts / "p0.mkv", 0, 10)
         finally:
-            fetch.subprocess.call = real
+            fetch.subprocess.run = real
         self.assertIn("-N", seen[0]); self.assertEqual(seen[0][seen[0].index("-N") + 1], "4")
-        src = Path(fetch.__file__).read_text("utf-8")
-        whole = src[src.index("def _fetch_whole"):src.index("def _formats")]
-        self.assertIn("j.conn", whole)
+        self.assertIn("j.conn", Path(whole.__file__).read_text("utf-8"))
 
     def test_cli_option_reaches_the_stage(self):
         a = cli.build_parser().parse_args(["fetch", "conn", "--connections", "4"])
@@ -413,7 +409,7 @@ class Ranges(unittest.TestCase):
         for k in ("no_proxy", "NO_PROXY"):
             os.environ[k] = ",".join(filter(None, [os.environ.get(k), "127.0.0.1"]))
         srv = http.server.HTTPServer(("127.0.0.1", 0), H)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        threading.Thread(target=srv.serve_forever, args=(0.02,), daemon=True).start()
         try:
             url = "http://127.0.0.1:%d/a.m4a" % srv.server_port
             with self.assertRaises(ranges.Refused):
@@ -461,17 +457,17 @@ class Ranges(unittest.TestCase):
             tries.append(1)
             if len(tries) < 3:
                 raise ranges.Refused("403")
-        old = fetch._ranges_once
+        old, j = fetch._ranges_once, SimpleNamespace(parts=Path("no-such-folder"))
         fetch._ranges_once = once
         try:
             with redirect_stdout(io.StringIO()) as out:
-                fetch._fetch_ranges(None, 0, 10)
+                fetch._fetch_ranges(j, 0, 10)
             self.assertEqual(len(tries), 3)
             self.assertIn("重新取地址", out.getvalue())
             tries.clear()
             fetch._ranges_once = lambda j, a, b: (_ for _ in ()).throw(ranges.Refused("403"))
             with redirect_stdout(io.StringIO()), self.assertRaises(ranges.NoIndex):
-                fetch._fetch_ranges(None, 0, 10)           # 三次都被拒：改用分段下载
+                fetch._fetch_ranges(j, 0, 10)           # 三次都被拒：改用分段下载
         finally:
             fetch._ranges_once = old
 
@@ -552,7 +548,7 @@ class Hls(unittest.TestCase):
         fetch, calls = self.fetcher()
         t0 = hls.download(fetch, self.url("fmp4_v.m3u8"), dst, 13, 21, log=lambda *_: None)
         self.assertEqual(t0, 12)
-        self.assertEqual(calls[0], 1 + 5 - 2)                    # 播放列表 + 剩下的 3 片（共 5 片，已有 init 和 2 片）
+        self.assertEqual(calls[0], 1 + 5 - 2 + 1)                # 播放列表 + 剩下的 3 片（共 5 片，已有 init 和 2 片）+ 最后一片再下一次来比
         pk = stitch.video_packets(dst)
         self.assertAlmostEqual(pk[0][0], 12, delta=0.25)                  # B 帧让第一帧晚 2 帧（0.2 秒）
         self.assertGreaterEqual(pk[-1][0], 21)
@@ -575,8 +571,8 @@ class Hls(unittest.TestCase):
         ok, msg = stitch.verify(j.out, expected_s=8, need_audio=True)
         self.assertTrue(ok, msg)
         ap, vp = stitch.audio_packets(j.out), stitch.video_packets(j.out)
-        self.assertAlmostEqual(ap[0][0] - vp[0][0], 0, delta=0.1)   # 视频从 12 秒的分片开始，声音也是
-        self.assertAlmostEqual(vp[-1][0] - vp[0][0], 21 - 12, delta=0.5)   # 结尾截在 21 秒；时间戳没对齐会差 1.4 秒
+        self.assertAlmostEqual(ap[0][0] - vp[0][0], 0, delta=0.1)   # 视频从 13 秒的关键帧开始，声音也是
+        self.assertAlmostEqual(vp[-1][0] - vp[0][0], 21 - 13, delta=0.5)   # 结尾截在 21 秒；时间戳没对齐会差 1.4 秒
 
 
 class Seams(unittest.TestCase):
@@ -604,11 +600,11 @@ class Seams(unittest.TestCase):
         p = self.piece("p1.mkv", 11, 20)
         self.assertLess(stitch.video_packets(p)[0][0], 11 - 0.5)      # 视频从 10 秒的关键帧开始
         self.assertAlmostEqual(stitch.audio_packets(p)[0][0], 11, delta=0.1)  # 音频从 11 秒开始
-        self.assertTrue(fetch._verify_piece(p, 11, 20, False)[0])
+        self.assertTrue(sections._verify_piece(p, 11, 20, False)[0])
 
     def test_short_audio_is_rejected(self):
         p = self.piece("short.mkv", 0, 10, audio_end=5)
-        ok, msg = fetch._verify_piece(p, 0, 10, False)
+        ok, msg = sections._verify_piece(p, 0, 10, False)
         self.assertFalse(ok)
         self.assertIn("音频", msg)
 
@@ -692,7 +688,7 @@ class Progress(unittest.TestCase):
         self.assertIn("40%", first)
 
     def test_whole_video_adds_video_and_audio(self):
-        lines = ["SIZES [100, 50] 150", "GOT 0 399", "GOT 100 399", "[Merger] Merging formats", "GOT 25 251", "GOT 50 251"]
+        lines = ["SIZES 150", "GOT 0 399", "GOT 100 399", "[Merger] Merging formats", "GOT 25 251", "GOT 50 251"]
         with redirect_stdout(self.Out(False)) as out:
             progress.from_ytdlp(lines)
         text = out.getvalue()
@@ -702,10 +698,10 @@ class Progress(unittest.TestCase):
 
 
 class Layers(unittest.TestCase):
-    """依赖只往下走：cli → flow → stages → project / stitch / ranges / hls / progress → core。阶段之间互不引用。"""
-    ALLOWED = {"core": set(), "stitch": set(), "ranges": set(), "progress": set(), "hls": {"ranges", "progress"},
+    """依赖只往下走：cli → flow → stages → project / sections / whole / stitch / ranges / hls / progress → core。阶段之间互不引用。"""
+    ALLOWED = {"core": set(), "stitch": set(), "ranges": set(), "progress": set(), "sections": {"core", "stitch"}, "whole": {"core", "stitch", "progress"}, "hls": {"core", "ranges", "progress"},
                "project": {"core"}, "doctor": {"core"},
-               "stages": {"core", "project", "stitch", "ranges", "hls", "progress"}, "flow": {"core", "project", "stages"},
+               "stages": {"core", "project", "stitch", "ranges", "hls", "progress", "sections", "whole"}, "flow": {"core", "project", "stages"},
                "cli": {"core", "doctor", "flow", "project"}}
 
     def test_imports_only_go_down(self):
