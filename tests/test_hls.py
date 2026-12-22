@@ -137,6 +137,18 @@ class Hls(unittest.TestCase):
         out = self.fetch("10-20", self.w.fmt("h.m3u8"), self.w.fmt("p.m3u8", vcodec="none", acodec="aac"))[1]
         self.assertIn("不能按索引下载", out)
 
+    # ---------- 切出这一段 ----------
+    def test_data_stream_is_left_out(self):
+        """Twitch 等网站的 TS 里带数据流，mkv 装不下它。"""
+        (self.w.dir / "d.bin").write_bytes(b"ID3\x04" * 1000)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-nostdin", "-f", "lavfi", "-i", "mandelbrot=size=64x64:rate=10", "-f", "lavfi", "-i",
+                        "sine", "-f", "data", "-i", str(self.w.dir / "d.bin"), "-map", "0:v", "-map", "1:a", "-map", "2:d", "-t", "30",
+                        "-c:v", "libx264", "-g", "10", "-c:a", "aac", "-c:d", "copy", "-f", "segment", "-segment_time", "2",
+                        "-segment_format", "mpegts", "-segment_list", "h.m3u8", "h_%03d.ts"], check=True, cwd=self.w.files)
+        rc, out, mkv = self.fetch("10-20")
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(stitch.audio_packets(mkv))
+
 
 if __name__ == "__main__":
     unittest.main()

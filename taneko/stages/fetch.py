@@ -247,7 +247,7 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
             die("截取音频失败。下好的文件在 %s，不会丢。" % j.parts)
         cmd += ["-itsoffset", "%.3f" % (a1 - k0), "-i", str(acut), "-map", "0:v", "-map", "1:a"]
     else:
-        cmd += ["-map", "0"]
+        cmd += ["-map", "0:v?", "-map", "0:a?"]      # 不要数据流和字幕：mkv 装不下
     if subprocess.call(cmd + ["-c", "copy", "-t", "%.3f" % (w1 - k0), str(tmp)]) != 0:
         die("切出这一段失败。下好的文件在 %s，不会丢。" % j.parts)
     ok, msg = stitch.verify(tmp, expected_s=w1 - w0, need_audio=bool(auds))
