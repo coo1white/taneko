@@ -135,6 +135,12 @@ class Again(Case, unittest.TestCase):
         self.fetch("--chunk", "30", "--jobs", "2")
         self.assertEqual(len(self.w.calls()) - n, 1)      # 只补缺的那一片
 
+    def test_already_complete_leaves_no_parts(self):
+        self.world("10-40")
+        self.fetch()
+        self.assertIn("已经存在且完整", self.fetch())
+        self.assertIn("已完成", self.w.taneko("status")[1])
+
 
 if __name__ == "__main__":
     unittest.main()

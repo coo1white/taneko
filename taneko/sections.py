@@ -151,7 +151,7 @@ def fetch(j, w0: float, w1: float) -> None:
     seed = j.parts / "seed.mkv"
     plan, use_seed = _plan(j, w0, w1, seed)
     if plan is None:
-        return
+        return None if a.keep else shutil.rmtree(j.parts, ignore_errors=True)    # 留着 _parts 会被当成没做完
     pending = []
     for p in plan:
         if not (p["file"].exists() and _verify_piece(p["file"], p["a"], p["b"], p["last"])[0]):
