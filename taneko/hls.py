@@ -4,37 +4,29 @@
 from __future__ import annotations
 
 import contextlib
-import http.client
 import json
 import math
 import re
 import shutil
-import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from . import ranges
 from .core import die
 from .progress import Bar
-from .ranges import WHY, NoIndex, Refused, _retry, ascii_url
+from .ranges import NoIndex, _retry, ascii_url
 
 
 def opener(headers=None, timeout=60):
     """返回 fetch(url) -> bytes；403 变成 Refused（等一等再试，见 ranges.REFUSED_WAITS）。"""
     def fetch(url):
-        try:
-            with urllib.request.urlopen(urllib.request.Request(ascii_url(url), headers=dict(headers or {})), timeout=timeout) as r:
-                fetch.url = r.url       # 可能被转到了别的地址：播放列表里的相对地址要从转到的地址算
-                data = r.read()
-                if data[:1] == b"<":
-                    raise OSError("服务器给的是一个网页，不是视频，可能要重新登录")
-                return data
-        except http.client.HTTPException as e:      # 传到一半断开；它不是 OSError，换成 OSError 才会重试
-            raise OSError("连接断开（%r）" % e) from e
-        except urllib.error.HTTPError as e:
-            if e.code == 403:
-                raise Refused("服务器拒绝了这个地址（HTTP 403）") from e
-            raise OSError("服务器返回 HTTP %d%s" % (e.code, WHY.get(e.code, ""))) from e
+        with ranges.plain_errors(), urllib.request.urlopen(urllib.request.Request(ascii_url(url), headers=dict(headers or {})), timeout=timeout) as r:
+            fetch.url = r.url       # 可能被转到了别的地址：播放列表里的相对地址要从转到的地址算
+            data = r.read()
+            if data[:1] == b"<":
+                raise OSError("服务器给的是一个网页，不是视频，可能要重新登录")
+            return data
     return fetch
 
 
@@ -108,10 +100,7 @@ def download(fetch, url: str, dst: Path, a: float, b: float, log=print, retries:
     """把覆盖 [a, b] 的分片下到 dst（init 在最前）。返回第一片在播放列表里的开始时间（秒）。
     分片先存在 dst.segs/ 里，一片一个文件；dst.json 记着这一段对应的分片，重跑时跳过已下完的。"""
     state = dst.with_name(dst.name + ".json")
-    try:
-        have = json.loads(state.read_text("utf-8"))
-    except (OSError, ValueError):       # 没有，或者坏了（写到一半断电）
-        have = None
+    have = ranges.saved(state)
     if dst.exists() and have:
         return have["t0"]
     init, segs = load(fetch, url, a, b, retries, 0.5)

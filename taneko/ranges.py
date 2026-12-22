@@ -5,6 +5,7 @@
 下来的文件 = 文件头（init）+ 覆盖这段时间的片段，ffmpeg 能直接读；起点是这段之前最近的片段边界。
 没有索引的格式（HLS、直播等）抛 NoIndex，调用方改用分段下载。只用标准库，不引用 taneko 的其他模块。
 """
+import contextlib
 import http.client
 import json
 import struct
@@ -34,8 +35,30 @@ def ascii_url(url: str) -> str:
     return urllib.parse.quote(url, safe="%/:=&?~#+!$,;'@()*[]")
 
 
+def saved(path: Path) -> dict:
+    """读自己记的小文件；没有，或者坏了（写到一半断电），就是 {}。"""
+    try:
+        return dict(json.loads(path.read_text("utf-8")))
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
 class NotServed(OSError):
     """服务器明确不给（不支持 Range、地址失效……），不是临时的毛病。"""
+
+
+@contextlib.contextmanager
+def plain_errors():
+    """把 Python 的网络报错换成 OSError（才会重试）和看得懂的话；403 是 Refused，不用再试的是 NotServed。"""
+    try:
+        yield
+    except urllib.error.HTTPError as e:
+        if e.code == 403:
+            raise Refused("服务器拒绝了这个地址（HTTP 403）") from e
+        bad = NotServed if 400 <= e.code < 500 and e.code not in (408, 429) else OSError
+        raise bad("服务器返回 HTTP %d%s" % (e.code, WHY.get(e.code, ""))) from e
+    except http.client.HTTPException as e:
+        raise OSError("连接断在半路，或者回应看不懂（%s）" % type(e).__name__) from e
 
 
 def getter(url: str, headers=None, timeout=60):
@@ -43,27 +66,19 @@ def getter(url: str, headers=None, timeout=60):
     读过一次后，get.total 是服务器报的文件总大小（没报则为 None）。"""
     def get(a, b, sink=None):
         h, data, n, want = dict(headers or {}, Range="bytes=%d-%d" % (a, b)), [], 0, b - a + 1
-        try:
-            with urllib.request.urlopen(urllib.request.Request(ascii_url(url), headers=h), timeout=timeout) as r:
-                # 先核对再收：有的服务器或代理给整个文件、别的位置，或者一个登录网页（HTTP 200）
-                span, _, total = (r.headers.get("Content-Range") or "").rpartition("/")
-                if r.status != 206 or span.split("-")[0].strip("bytes =") != str(a):
-                    raise NotServed("服务器给的不是要的那一段（HTTP %d）" % r.status)
-                if total.isdigit():
-                    if get.total not in (None, int(total)):
-                        raise OSError("服务器上的文件变了")
-                    get.total = int(total)
-                    want = min(b + 1, get.total) - a   # 要的范围超过了文件末尾，服务器只给到末尾
-                for blk in iter(lambda: r.read(min(65536, want - n)), b""):   # 多给的不要
-                    (sink or data.append)(blk)
-                    n += len(blk)
-        except urllib.error.HTTPError as e:
-            if e.code == 403:
-                raise Refused("服务器拒绝了这个地址（HTTP 403）") from e
-            kind = NotServed if 400 <= e.code < 500 and e.code not in (408, 429) else OSError
-            raise kind("服务器返回 HTTP %d%s" % (e.code, WHY.get(e.code, ""))) from e
-        except http.client.HTTPException as e:   # 不是 OSError，不转一下就不会重试，还会露出 Python 报错
-            raise OSError("连接断在半路，或者回应看不懂（%s）" % type(e).__name__) from e
+        with plain_errors(), urllib.request.urlopen(urllib.request.Request(ascii_url(url), headers=h), timeout=timeout) as r:
+            # 先核对再收：有的服务器或代理给整个文件、别的位置，或者一个登录网页（HTTP 200）
+            span, _, total = (r.headers.get("Content-Range") or "").rpartition("/")
+            if r.status != 206 or span.split("-")[0].strip("bytes =") != str(a):
+                raise NotServed("服务器给的不是要的那一段（HTTP %d）" % r.status)
+            if total.isdigit():
+                if get.total not in (None, int(total)):
+                    raise OSError("服务器上的文件变了")
+                get.total = int(total)
+                want = min(b + 1, get.total) - a   # 要的范围超过了文件末尾，服务器只给到末尾
+            for blk in iter(lambda: r.read(min(65536, want - n)), b""):   # 多给的不要
+                (sink or data.append)(blk)
+                n += len(blk)
         if n != want:
             raise OSError("服务器返回了 %d 字节，应为 %d 字节" % (n, want))
         return b"".join(data)
@@ -207,11 +222,7 @@ def download(get, dst: Path, init: int, lo: int, hi: int, size: int, log=print, 
     tick(已下字节, 这次收到的字节)：每收到一块调用一次，用来显示进度。"""
     part, state = dst.with_name(dst.name + ".part"), dst.with_name(dst.name + ".json")
     want = {"size": size, "init": init, "lo": lo, "hi": hi}
-    try:
-        same = json.loads(state.read_text("utf-8")) == want
-    except (OSError, ValueError):
-        same = False
-    if not same:
+    if saved(state) != want:
         part.unlink(missing_ok=True)
         state.write_text(json.dumps(want), "utf-8")
     total = init + hi - lo + 1

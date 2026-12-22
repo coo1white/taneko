@@ -46,10 +46,7 @@ def _want(meta: dict) -> dict:
 
 def _record(d: Path) -> dict:
     """_fetch.json：文件夹里的成品和半成品是为哪个网址、哪一段下的，下完没有。旧版本的项目没有它，返回 {}。"""
-    try:
-        return dict(json.loads((d / "_fetch.json").read_text("utf-8")))
-    except (OSError, ValueError, TypeError):
-        return {}
+    return ranges.saved(d / "_fetch.json")
 
 
 def _save(d: Path, want: dict, ok: bool, mode: str = "w", fmt=None) -> None:
