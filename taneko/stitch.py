@@ -38,7 +38,7 @@ def video_packets(path):
 
 def container_start(path) -> float:
     r = subprocess.run([_ff("ffprobe"), "-v", "error", "-show_entries", "format=start_time", "-of",
-                        "default=nw=1:nk=1", str(path)], capture_output=True, text=True)
+                        "default=nw=1:nk=1", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     try:
         return float(r.stdout.strip())
     except ValueError:
@@ -50,7 +50,7 @@ def video_duration(path: Path):
     if not exe:
         return None
     r = subprocess.run([exe, "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(path)],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
     try:
         return float(r.stdout.strip())
     except ValueError:
@@ -149,7 +149,7 @@ def duration_ok(actual: float, expected: float) -> bool:
 def _split(src, dst, kind, workdir):
     """把一条流（v 或 a）原样抽成单独的文件，时间戳不变。"""
     r = subprocess.run([_ff("ffmpeg"), "-v", "error", "-y", "-copyts", "-i", str(src), "-map", "0:%s:0" % kind,
-                        "-c", "copy", str(dst)], capture_output=True, text=True, cwd=str(workdir))
+                        "-c", "copy", str(dst)], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(workdir))
     if r.returncode != 0:
         raise RuntimeError("抽取%s失败：%s" % ("视频" if kind == "v" else "音频", r.stderr[-300:]))
 
@@ -213,7 +213,7 @@ def assemble(out, chunks, seed=None, workdir=None, log=print):
         lists += ["-f", "concat", "-safe", "0", "-i", str(lst)]
     maps = ["-map", "0:v"] + (["-map", "1:a"] if audio else [])
     r = subprocess.run([_ff("ffmpeg"), "-v", "error", "-y"] + lists + maps + ["-c", "copy", "-copyts", str(out)],
-                       capture_output=True, text=True, cwd=str(workdir))
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(workdir))
     if r.returncode != 0:
         raise RuntimeError("拼接失败：" + r.stderr[-300:])
     return out
