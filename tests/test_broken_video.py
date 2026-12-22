@@ -1,0 +1,79 @@
+"""不能给出坏视频还说通过：中途换编码、时间中途从头算起、服务器不让从中间下。"""
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fakes  # noqa: E402
+import test_hls  # noqa: E402
+sys.path.insert(0, str(fakes.REPO))
+from taneko import core, hls, stitch  # noqa: E402
+
+
+class Broken(unittest.TestCase):
+    encode, write = test_hls.Hls.encode, test_hls.Hls.write
+
+    def setUp(self):
+        self.w = fakes.World()
+        self.addCleanup(self.w.__exit__)
+        self.w.source, self.w.info = self.w.server.url + "h.m3u8", self.w.fmt("h.m3u8", acodec="aac")
+
+    def fetch(self, section, *opts):
+        """返回 (退出码, 输出, 成品解码时的报错)。"""
+        self.w.taneko("init", "p", "https://x.test/v", "--browser", "none", "--section", section)
+        rc, out = self.w.taneko("fetch", "p", "--retries", "1", *opts)
+        self.assertNotIn("Traceback", out)
+        mkv = self.w.projects / "p" / "p.mkv"
+        r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(mkv), "-f", "null", "-"], capture_output=True, text=True, errors="replace")
+        return rc, out, r.stderr if mkv.exists() else ""
+
+    def switched(self):
+        """30 秒，从第 16 秒起换了分辨率（换了 EXT-X-MAP）。"""
+        a, b = [self.encode(n, kind="fmp4", size=s, extra=["-pix_fmt", "yuv420p"]).split("#EXTINF") for n, s in (("x", "64x64"), ("y", "128x96"))]
+        self.write("#EXTINF".join(a[:9]) + "#EXT-X-DISCONTINUITY\n" + b[0][b[0].index("#EXT-X-MAP"):] + "#EXTINF" + "#EXTINF".join(b[9:]))
+
+    def test_encoding_changes_inside_the_part(self):
+        """ffmpeg 只用第一个文件头，16 秒以后的画面全是坏的，时间却连着。先停下，说清楚在哪里换的。"""
+        self.switched()
+        for opts in ((), ("--sections",)):
+            rc, out, errors = self.fetch("0-26", *opts)
+            self.assertEqual((rc, errors), (1, ""), out)
+            self.assertIn("0:16 换了编码", out)
+        self.assertFalse([c for c in self.w.calls() if "--download-sections" in c], "下之前就该停下")
+
+    def test_parts_on_either_side_work(self):
+        self.switched()
+        for section in ("4-16", "16-28"):       # 照提示的做法，两边各下一段
+            rc, out, errors = self.fetch(section)
+            self.assertEqual((rc, errors), (0, ""), out)
+            (self.w.projects / "p").rename(self.w.projects / ("p" + section))
+
+    def test_change_is_seen_first(self):
+        """分片加密或按字节范围存放时要改用分段下载，那边也接不好中途换编码的，所以先看这一条。"""
+        end = "#EXTINF:10,\n%s\n#EXT-X-ENDLIST\n"
+        for text in ('#EXT-X-MAP:URI="a",BYTERANGE="9@0"\n#EXTINF:10,\n#EXT-X-BYTERANGE:9@9\n1\n#EXT-X-MAP:URI="a",BYTERANGE="9@99"\n',
+                     '#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXT-X-MAP:URI="a"\n#EXTINF:10,\n1\n#EXT-X-MAP:URI="b"\n'):
+            with self.assertRaisesRegex(core.Fail, "0:10 换了编码"):
+                hls.playlist(text + end % 2, "https://x.test/", 0, 20)
+
+    def test_sound_changes_a_moment_later(self):
+        """画面在 10 秒、声音在 10.02 秒换：从 10 秒开始下时，不能因为声音前面多出一小片就每次都失败。"""
+        text = '#EXT-X-MAP:URI="a"\n#EXTINF:5,\n0\n#EXTINF:5.02,\n1\n#EXT-X-MAP:URI="b"\n#EXTINF:9.98,\n2\n#EXTINF:10,\n3\n#EXT-X-ENDLIST\n'
+        for a, b, init, want in ((10, 25, "b", [2, 3]), (2, 10.1, "a", [0, 1]), (10.02, 25, "b", [2, 3]), (2, 10.02, "a", [0, 1])):
+            got, segs = hls.playlist(text, "", a, b, 0.5)
+            self.assertEqual((got, hls.pick(segs, a, b)), (init, want))
+        with self.assertRaises(core.Fail):
+            hls.playlist(text, "", 9, 25, 0.5)
+
+    def test_unreadable_playlist_is_mentioned(self):
+        """播放列表读不到（例如网站只认 yt-dlp），照旧分段下载，但要说没法查。"""
+        self.encode("h")
+        self.w.server.fault = lambda p, n: "500" if p == "h.m3u8" and n <= 3 else None
+        rc, out, errors = self.fetch("4-24", "--sections")
+        self.assertEqual((rc, errors), (0, ""), out)
+        self.assertIn("没法查", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

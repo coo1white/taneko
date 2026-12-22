@@ -123,13 +123,21 @@ class _Job:
             cfile.is_file() or die("找不到 cookies 文件 %s" % cfile)     # yt-dlp 不会报错，只会当成没登录
             self.cookies = ["--cookies", str(cfile)]
         self.conn = connection_args(getattr(a, "connections", None), fcfg.get("connections", 1))
-        self.hls = None         # 选中的格式里有没有 HLS；None：还没问过 yt-dlp
+        self.hls, self.fs = None, []    # 选中的格式里有没有 HLS（None：还没问过 yt-dlp），和这些格式
 
     def look(self) -> None:
-        """分段下载之前要知道是不是 HLS。"""
+        """分段下载之前要知道是不是 HLS；中途换了编码的，hls.playlist 会停下。"""
         if self.hls is None:
             with contextlib.suppress(ranges.NoIndex):
                 _formats(self)
+        for f in self.fs:
+            if "m3u8" in str(f.get("protocol")) and f.get("url"):
+                try:
+                    hls.load(hls.opener(f.get("http_headers")), f["url"], *self.want["range"])
+                except ranges.NoIndex:
+                    pass
+                except OSError as e:
+                    print("读不到播放列表（%s），没法查视频中途有没有换编码：下完看一下画面对不对" % e)
 
     def piece(self, path: Path, ta: float, tb: float) -> int:
         cmd = self.ytdlp + self.cookies + self.conn + [
@@ -174,7 +182,7 @@ def _formats(j: _Job) -> list:
         die("视频只有 %s 长，要下的是 %s → %s。改 meta.json 里的 \"download\"，再重跑。（要是网站把时长写错了，用 fetch 加 --sections 直接下）"
             % tuple(map(sections.s2t, (dur, w0, w1))))
     fs = info.get("requested_formats") or [info]
-    j.hls = any("m3u8" in str(f.get("protocol")) for f in fs)
+    j.fs, j.hls = fs, any("m3u8" in str(f.get("protocol")) for f in fs)
     for f in fs:
         if f.get("protocol") not in ("https", "http", "m3u8_native", "m3u8") or not f.get("url") or re.match(r"\w+://[^/?#]*@", f["url"]):    # 用户名:密码@网站：只有 ffmpeg 认
             raise ranges.NoIndex("格式 %s 不是能按字节读的单个文件，也不是 HLS 播放列表" % f.get("format_id"))

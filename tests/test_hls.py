@@ -145,7 +145,7 @@ class Hls(unittest.TestCase):
         two = '#EXT-X-MAP:URI="a.mp4"\n' + part("1") + part("2") + '#EXT-X-MAP:URI="b.mp4"\n' + part("3") + part("4")
         self.assertTrue(read(two, 2, 12)[0].endswith("a.mp4"))  # 用这一段自己的文件头，不是最后一个
         self.assertTrue(read(two, 22, 32)[0].endswith("b.mp4"))
-        for bad, a, b in ((two, 12, 32), ("#EXTINF:,\n1.ts\n" + part("2"), 0, 20), ("1.ts\n" + part("2"), 0, 20)):
+        for bad, a, b in (("#EXTINF:,\n1.ts\n" + part("2"), 0, 20), ("1.ts\n" + part("2"), 0, 20)):
             with self.assertRaises(ranges.NoIndex):
                 read(bad, a, b)
 

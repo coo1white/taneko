@@ -703,7 +703,7 @@ class Progress(unittest.TestCase):
 
 class Layers(unittest.TestCase):
     """依赖只往下走：cli → flow → stages → project / sections / whole / stitch / ranges / hls / progress → core。阶段之间互不引用。"""
-    ALLOWED = {"core": set(), "stitch": set(), "ranges": set(), "progress": set(), "sections": {"core", "stitch"}, "whole": {"core", "stitch", "progress"}, "hls": {"ranges", "progress"},
+    ALLOWED = {"core": set(), "stitch": set(), "ranges": set(), "progress": set(), "sections": {"core", "stitch"}, "whole": {"core", "stitch", "progress"}, "hls": {"core", "ranges", "progress"},
                "project": {"core"}, "doctor": {"core"},
                "stages": {"core", "project", "stitch", "ranges", "hls", "progress", "sections", "whole"}, "flow": {"core", "project", "stages"},
                "cli": {"core", "doctor", "flow", "project"}}

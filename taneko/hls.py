@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import http.client
 import json
+import math
 import re
 import shutil
 import urllib.error
@@ -13,6 +14,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from .core import die
 from .progress import Bar
 from .ranges import WHY, NoIndex, Refused, _retry, ascii_url
 
@@ -33,44 +35,59 @@ def opener(headers=None, timeout=60):
     return fetch
 
 
-def playlist(text: str, base: str, a: float = 0.0, b: float = float("inf")):
+def playlist(text: str, base: str, a: float = 0.0, b: float = float("inf"), near: float = 0.0):
     """解析媒体播放列表，返回 (覆盖 [a, b] 秒的分片用的 init 地址或 None, [(开始秒, 时长秒, 地址)])。
-    不支持的抛 NoIndex：直播（没有 ENDLIST）、分片按字节范围存放、覆盖 [a, b] 的分片加密了或中途换了 init（编码变了）。"""
+    不支持的抛 NoIndex：直播（没有 ENDLIST）、分片按字节范围存放、覆盖 [a, b] 的分片加密了。
+    [a, b] 中途换了 init（编码变了）就停下：ffmpeg 只用第一个，分段下载、整条下载也接不好，后面的画面是坏的。
+    离两头不到 near 秒的不算，少下这一点：画面和声音各是一个列表时，换的地方常差零点几秒。"""
     if "#EXT-X-STREAM-INF" in text:
         raise NoIndex("这是总播放列表，不是某一个格式的")
     if "#EXT-X-ENDLIST" not in text:
         raise NoIndex("播放列表还没结束（可能是直播）")
-    init, key, dur, t, segs, used = None, False, None, 0.0, [], set()
+    init, key, dur, t, segs, used, why = None, False, None, 0.0, [], [], ""
     for line in (l.strip() for l in text.splitlines()):
-        if line.startswith("#EXT-X-BYTERANGE") or (line.startswith("#EXT-X-MAP") and "BYTERANGE" in line):
-            raise NoIndex("分片按字节范围存放，暂不支持")
+        if line.startswith(("#EXT-X-BYTERANGE", "#EXT-X-MAP")) and "BYTERANGE" in line:
+            why = "分片按字节范围存放，暂不支持"
         if line.startswith("#EXT-X-KEY"):
             key = "METHOD=NONE" not in line
         elif line.startswith("#EXT-X-MAP"):
             m = re.search(r'URI="([^"]+)"', line)
-            init = urllib.parse.urljoin(base, m.group(1)) if m else None
+            init = (urllib.parse.urljoin(base, m.group(1)), line) if m else None
         elif line.startswith("#EXTINF:"):
             m = re.match(r"#EXTINF:\s*(\d+\.?\d*)", line)
             dur = float(m.group(1)) if m else None
         elif line and not line.startswith("#"):
             if dur is None:
                 raise NoIndex("播放列表没写清每一片的时长")
-            if t + dur > a and t < b:       # 只管要下的分片
-                if key:
-                    raise NoIndex("分片加密了")
-                used.add(init)
+            if t + dur > a + 0.001 and t < b - 0.001:       # 只管要下的分片。每片的时长加起来有一点误差
+                why = "分片加密了" if key else why
+                if used and init != used[-1] and b - t < near:
+                    break
+                if used and init != used[-1] and t - a < near:
+                    used, segs = [], [(x, 0.0, u) for x, _, u in segs]      # 时长改成 0，pick 就不会选
+                if used and init != used[-1]:
+                    at, after = ["%d:%02d" % divmod(s, 60) for s in (int(t + 0.001), math.ceil(t - 0.001))]
+                    die("视频在 %s 换了编码（换了清晰度，或者插了广告），跨过这里的一段拼起来，后面的画面是坏的。把 meta.json 里的 \"download\" "
+                        "改成到 %s 为止，或从 %s 开始；两边都要，就建两个项目各下一段。" % (at, at, after))
+                used.append(init)
             segs.append((t, dur, urllib.parse.urljoin(base, line)))
             t, dur = t + dur, None
-    if len(used) > 1:
-        raise NoIndex("这一段中途换了编码")
+    if why:
+        raise NoIndex(why)
     if len(segs) < 2:
         raise NoIndex("播放列表里不到 2 片")
-    return (used.pop() if used else None), segs
+    return (used[0][0] if used and used[0] else None), segs
+
+
+def load(fetch, url: str, a: float, b: float, retries: int = 3, near: float = 0.0):
+    """下载并解析播放列表，见 playlist。"""
+    text = _retry(lambda *_: fetch(url), 0, 0, retries).decode("utf-8", "replace")
+    return playlist(text, getattr(fetch, "url", url), a, b, near)
 
 
 def pick(segs: list, a: float, b: float) -> list:
     """覆盖 [a, b] 秒的分片序号。"""
-    return [i for i, (t, d, _) in enumerate(segs) if t + d > a and t < b]
+    return [i for i, (t, d, _) in enumerate(segs) if t + d > a + 0.001 and t < b - 0.001]
 
 
 def _put(path: Path, data: bytes) -> None:
@@ -90,8 +107,7 @@ def download(fetch, url: str, dst: Path, a: float, b: float, log=print, retries:
         have = None
     if dst.exists() and have:
         return have["t0"]
-    text = _retry(lambda *_: fetch(url), 0, 0, retries).decode("utf-8", "replace")
-    init, segs = playlist(text, getattr(fetch, "url", url), a, b)
+    init, segs = load(fetch, url, a, b, retries, 0.5)
     idx = pick(segs, a, b)
     if not idx:
         raise NoIndex("播放列表里没有 %.0f～%.0f 秒" % (a, b))

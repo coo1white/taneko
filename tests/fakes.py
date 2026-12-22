@@ -64,7 +64,7 @@ if "--download-sections" in a:                   # 截一片：和真的一样�
     keep = [] if one and "--remux-video" in a and "VideoRemuxer+ffmpeg_i:-copyts" not in a else opt("--downloader-args").split(":", 1)[1].split()     # 换封装时不说明，时间就从 0 算
     ins = []
     for src in [plan["source"]] + plan.get("audio", []):    # 声音是另一个文件时，两边各自跳到起点
-        ins += ["-ss", str(s), "-t", str(e - s)] + keep + ["-i", src]
+        ins += (["-ss", str(s)] if s else []) + ["-t", str(e - s)] + keep + ["-i", src]     # 从 0 开始时，真的也不写 -ss
     maps = ["-map", "0", "-map", "1:a"] if plan.get("audio") else []
     sys.exit(subprocess.call(["ffmpeg", "-v", "error", "-y", "-nostdin"] + ins + maps + ["-c", "copy", "-f", {"mkv": "matroska", "webm": "webm"}.get(ext, "mp4"), str(out)]))
 src = pathlib.Path(plan["source"]); n = src.stat().st_size     # 整条
