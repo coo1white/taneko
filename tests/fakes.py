@@ -7,6 +7,7 @@
         rc, out = w.taneko("init", "p", "https://x.test/v", "--section", "10-20", "--browser", "none")
         rc, out = w.taneko("run", "p")               # 真的起一个 taneko 进程
 """
+import atexit
 import http.server
 import json
 import os
@@ -18,6 +19,8 @@ import threading
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+MADE = Path(tempfile.mkdtemp(prefix="taneko-test-made-"))
+atexit.register(shutil.rmtree, MADE, ignore_errors=True)
 
 # 假 yt-dlp：装成 `python -m yt_dlp`。行为由 FAKE_DIR/plan.json 决定，每次调用的参数追加到 FAKE_DIR/calls.jsonl
 YTDLP = r'''
@@ -138,6 +141,10 @@ class World:
         (self.dir / "py" / "yt_dlp").mkdir(parents=True)
         (self.dir / "py" / "yt_dlp" / "__init__.py").write_text("", "utf-8")
         (self.dir / "py" / "yt_dlp" / "__main__.py").write_text(YTDLP, "utf-8")
+        # taneko 进程里重试前的等待缩到 0.05 秒，测试才快（假 yt-dlp 自己的等待不变）
+        (self.dir / "py" / "sitecustomize.py").write_text(
+            "import sys, time\nif any(a.endswith('taneko.py') for a in sys.orig_argv):\n"
+            "    time.sleep = lambda s, real=time.sleep: real(min(s, 0.05))\n", "utf-8")
         self.server = Server(self.files)
         self.info, self.source, self.extra = {}, "", {}     # extra：假 yt-dlp 的 stderr / rc / sleep / fail_from / audio / piece_source / in_list
         self.env = dict(os.environ, FAKE_DIR=str(self.dir), TANEKO_PROJECTS=str(self.projects),
@@ -153,7 +160,16 @@ class World:
     # ---------- 素材 ----------
     def make(self, name: str, secs: int, audio=False, gop=2):
         """做测试视频（.mp4 带 sidx，.webm 带 Cues，.m3u8 是 HLS）；audio=True 时只有声音（.m4a / .webm）。"""
-        out, ext = self.files / name, name.rsplit(".", 1)[1]
+        made = MADE / ("%s %s %s %s" % (name, secs, audio, gop))
+        if not (made / name).exists():      # 做一次要一两秒：同样的素材只做一次，之后复制
+            made.mkdir(parents=True, exist_ok=True)
+            self._make(made / name, secs, audio, gop)
+        shutil.copytree(made, self.files, dirs_exist_ok=True)
+        return self.files / name
+
+    @staticmethod
+    def _make(out: Path, secs: int, audio: bool, gop: int) -> None:
+        ext = out.suffix[1:]
         src = ["-f", "lavfi", "-i", "sine=frequency=440:duration=%d" % secs] if audio else [
             "-f", "lavfi", "-i", "testsrc=size=64x64:rate=10:duration=%d" % secs]
         if ext == "m3u8":
@@ -167,7 +183,6 @@ class World:
             kind = (["-c:a", "aac", "-frag_duration", "2000000"] if audio else []) + ["-f", "mp4", "-movflags", "+dash+global_sidx"
                                                                                     + ("" if audio else "+frag_keyframe")]
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-nostdin"] + src + vc + kind + [str(out)], check=True)
-        return out
 
     def fmt(self, name: str, **kw) -> dict:
         """yt-dlp 信息里的一个格式。只有声音的格式写 vcodec="none"。"""
