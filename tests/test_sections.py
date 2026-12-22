@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import fakes  # noqa: E402
 from taneko import stitch  # noqa: E402
-from taneko.sections import _plan  # noqa: E402
+from taneko.sections import _plan, _verify_piece  # noqa: E402
 
 FF = ["ffmpeg", "-v", "error", "-y", "-nostdin"]
 
@@ -174,6 +174,30 @@ class Joint(unittest.TestCase):
             ts = [x for x, _ in stitch.video_packets(stitch.assemble(Path(t) / "o.mkv", ps, workdir=t, log=lambda m: None))]
             self.assertEqual(len(ts), len(set(ts)))
             self.assertLess(max(b - a for a, b in zip(ts, ts[1:]) if b < ts[-1] - 1), 0.11)
+
+    def join(self, t, ext, vcodec, acodec):
+        """做一个 24 秒的视频，画面和声音是两个文件（网站通常这样）。切成 3 片再拼，返回 (分片, 成品)。"""
+        v, a, ps = Path(t) / ("v." + ext), Path(t) / ("a." + ext), [Path(t) / ("p%d.mkv" % i) for i in range(3)]
+        subprocess.run(FF + ["-f", "lavfi", "-i", "testsrc=size=64x64:rate=25:duration=24", "-g", "24", "-c:v"] + vcodec + [str(v)], check=True)
+        subprocess.run(FF + ["-f", "lavfi", "-i", "sine=duration=24", "-c:a", acodec, str(a)], check=True)
+        for i, p in enumerate(ps):
+            cut = ["-ss", str(1 + 7 * i), "-t", "7", "-copyts", "-i"]
+            subprocess.run(FF + cut + [str(v)] + cut + [str(a)] + ["-c", "copy", str(p)], check=True)
+        return ps, stitch.assemble(Path(t) / "o.mkv", ps, workdir=t, log=lambda m: None)
+
+    def test_no_sound_is_played_twice(self):
+        with tempfile.TemporaryDirectory() as t:
+            ts = [x for x, _ in stitch.audio_packets(self.join(t, "webm", ["libvpx"], "libopus")[1])]
+            self.assertGreater(min(b - a for a, b in zip(ts, ts[1:])), 0.01)
+
+    def test_frames_shown_before_their_keyframe(self):
+        """open GOP：关键帧后面跟着几帧要先显示的。以前每一片都判失败；接缝处也不能把关键帧放两遍。"""
+        with tempfile.TemporaryDirectory() as t:
+            ps, out = self.join(t, "mp4", ["libx264", "-bf", "3", "-x264-params", "open-gop=1:b-adapt=0"], "aac")
+            self.assertFalse(stitch.video_packets(ps[1])[0][1], "素材不对：第一帧就是关键帧")
+            self.assertEqual(_verify_piece(ps[1], 8, 15, False)[0], True)
+            keys = [x for x, key in stitch.video_packets(out) if key]
+            self.assertGreater(min(b - a for a, b in zip(keys, keys[1:])), 0.5)
 
 
 class Again(Case, unittest.TestCase):

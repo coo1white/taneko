@@ -37,12 +37,12 @@ def video_packets(path):
 
 
 def _decode_time(path, t: float) -> float:
-    """显示时间是 t 的那一帧的解码时间。有 B 帧的视频里它早一点，而 ffmpeg 拼接时按解码时间收尾。"""
-    r = subprocess.run([_ff("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,dts_time",
+    """显示时间在 t 附近（两片的时间可能差几十毫秒）的关键帧的解码时间，找不到就是 t。
+    有 B 帧的视频里它比显示时间早一点，而 ffmpeg 拼接时按解码时间收尾。"""
+    r = subprocess.run([_ff("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,dts_time,flags",
                         "-of", "csv=p=0", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
-    pk = [x.strip().split(",") for x in r.stdout.splitlines() if "N/A" not in x and x.strip()]
-    near = min(pk, key=lambda x: abs(float(x[0]) - t), default=(t, t))
-    return float(near[1]) - 0.001 if abs(float(near[0]) - t) < 0.002 else t
+    pk = [x.split(",") for x in r.stdout.split() if "N/A" not in x and "K" in x]
+    return min(((abs(float(x[0]) - t), float(x[1]) - 0.001) for x in pk if abs(float(x[0]) - t) < 0.05), default=(0, t))[1]
 
 
 def container_start(path) -> float:
@@ -175,7 +175,7 @@ def duration_ok(actual: float, expected: float) -> bool:
 
 def _split(src, dst, kind, workdir, since):
     """把一条流（v 或 a）原样抽成单独的文件，时间戳不变。音频丢掉 since 秒之前的（见 piece_audio）。"""
-    t = "%.3f" % (since - 0.05)
+    t = "%.3f" % (since - 0.003)
     drop = ["-ss", t, "-output_ts_offset", t] if kind == "a" and since > 1 else []
     r = subprocess.run([_ff("ffmpeg"), "-nostdin", "-v", "error", "-y", "-copyts", "-i", str(src), "-map", "0:%s:0" % kind,
                         "-c", "copy"] + drop + [str(dst)],
@@ -198,6 +198,7 @@ def _seams(chunks, seed, log):
         raise RuntimeError("有的分片有音频，有的没有，请重跑 fetch")
     fp = frame_period(vpk[0])
     vfirst = [pk[0][0] for pk in vpk]
+    vkey = [next((t for t, key in pk if key), pk[0][0]) for pk in vpk]     # 有的视频里，关键帧后面跟着几帧要先显示的
     afirst = [pk[0][0] for pk in apk] if audio else vfirst
     start = [min(v, a) for v, a in zip(vfirst, afirst)]
     aend = lambda pk: pk[-1][0] + pk[-1][1]  # noqa: E731
@@ -211,7 +212,7 @@ def _seams(chunks, seed, log):
         if audio and (not sapk or aend(sapk) < afirst[0] - d - 0.05):
             raise RuntimeError("种子的音频没有接到新段的音频起点")
         log("  种子对齐：偏移 %.3f 秒，画面差异 %.2f，接缝在新段 %.3f 秒处" % (d, cost, vfirst[0]))
-        items.append({"src": seed, "in": s0, "v": vfirst[0] - d, "a": afirst[0] - d, "dur": start[0] - d - s0})
+        items.append({"src": seed, "in": s0, "v": vkey[0] - d, "a": afirst[0] - d, "dur": start[0] - d - s0})
     for i, c in enumerate(chunks):
         it = {"src": c, "in": start[i]}
         if i + 1 < len(chunks):
@@ -219,7 +220,7 @@ def _seams(chunks, seed, log):
                 raise RuntimeError("第 %d 段与第 %d 段时间重叠异常" % (i, i + 1))
             if vpk[i][-1][0] + fp < vfirst[i + 1] - 0.05:
                 raise RuntimeError("第 %d 段视频没有下完整（结尾 %.2f，下一段起点 %.2f），请重跑 fetch" % (i, vpk[i][-1][0], vfirst[i + 1]))
-            it.update(v=vfirst[i + 1], a=afirst[i + 1], dur=start[i + 1] - start[i])
+            it.update(v=vkey[i + 1], a=afirst[i + 1], dur=start[i + 1] - start[i])
         items.append(it)
     return items, audio
 
@@ -239,7 +240,7 @@ def assemble(out, chunks, seed=None, workdir=None, log=print):
                 _split(it["src"], part, kind, workdir, it["in"])
                 f.write("file '%s'\ninpoint %.6f\n" % (str(part.resolve()).replace("\\", "/").replace("'", r"'\''"), it["in"]))
                 if kind in it:
-                    end = _decode_time(part, it["v"]) if kind == "v" else it["a"]
+                    end = _decode_time(part, it["v"]) if kind == "v" else it["a"] - 0.003     # 抽音频时时间会差 1 毫秒，不留一点余量会多出一个包
                     f.write("outpoint %.6f\nduration %.6f\n" % (end, it["dur"]))
         lists += ["-f", "concat", "-safe", "0", "-i", str(lst)]
     maps = ["-map", "0:v"] + (["-map", "1:a"] if audio else [])

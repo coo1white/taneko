@@ -1,4 +1,6 @@
 """怎么调用 yt-dlp：列表网址、项目名、登录信息、终端输入。"""
+import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -83,6 +85,18 @@ class Calls(unittest.TestCase):
         self.init(name="100%%")
         rc, out = self.w.taneko("run", "100%%")
         self.assertEqual(rc, 0, out)
+
+    @unittest.skipUnless(os.name == "posix", "要用符号链接")
+    def test_tools_in_a_relative_folder(self):
+        """PATH 里写的是相对路径（Windows 上 ffmpeg.exe 就放在当前文件夹也一样）：yt-dlp 换了文件夹运行，也要找得到。"""
+        (self.w.dir / "bin").mkdir()
+        for t in ("ffmpeg", "ffprobe"):
+            (self.w.dir / "bin" / t).symlink_to(shutil.which(t))
+        self.init()
+        self.init(*SEC, name="s")
+        for argv in (["run", "p"], ["fetch", "s", "--sections"]):
+            rc, out = self.w.taneko(*argv, cwd=self.w.dir, PATH="bin")
+            self.assertEqual(rc, 0, out)
 
     def test_leaves_the_terminal_input_alone(self):
         """在 while read 循环里跑时，ffmpeg 会吃掉后面的行；读到 q 还会提前停下。"""

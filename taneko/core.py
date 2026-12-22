@@ -18,6 +18,9 @@ try:
 except Exception:  # noqa: BLE001
     pass
 
+# yt-dlp、ffmpeg 会换个文件夹运行，所以 PATH 里的相对路径先写全；Windows 还会在当前文件夹里找程序，也算进去
+os.environ["PATH"] = os.pathsep.join([os.path.abspath(p) for p in os.environ.get("PATH", os.defpath).split(os.pathsep)]
+                                     + [os.getcwd()] * (os.name == "nt"))
 FRAMEWORK_DIR = Path(__file__).resolve().parent.parent
 # 从源码运行（旁边有 taneko.py）时，项目放在代码文件夹旁边；pip 安装后放在用户目录的 taneko/ 里
 FROM_SOURCE = (FRAMEWORK_DIR / "taneko.py").is_file()
