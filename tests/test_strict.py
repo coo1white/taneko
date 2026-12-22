@@ -9,12 +9,12 @@ PAUSE = "select='lt(t,12)+gt(t,15)'"      # 画面停 3 秒（录屏、可变帧
 
 
 class Strict(Base, unittest.TestCase):
-    def src(self, name, *args, secs=30, gop=20, v="null", a="anull"):
+    def src(self, name, *args, secs=30, gop=20, v="null", a="anull", bf=0):
         """画面 v、声音 a 各加一道滤镜的源文件；.mp4 带 sidx。args 可以是 -vn / -an。"""
-        kind = ["-f", "mp4", "-movflags", "+dash+global_sidx+frag_keyframe"] if name.endswith(".mp4") else [
+        kind = ["-hls_time", "20", "-hls_playlist_type", "vod"] if name.endswith(".m3u8") else ["-f", "mp4", "-movflags", "+dash+global_sidx+frag_keyframe"] if name.endswith(".mp4") else [
             "-f", "mp4", "-frag_duration", "2000000", "-movflags", "+dash+global_sidx"] if name.endswith(".m4a") else []
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-nostdin", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=10:duration=%d" % secs,
-                        "-f", "lavfi", "-i", "sine=duration=%d" % secs, "-vf", v, "-af", a, "-fps_mode", "vfr", "-c:v", "libx264", "-bf", "0",
+                        "-f", "lavfi", "-i", "sine=duration=%d" % secs, "-vf", v, "-af", a, "-fps_mode", "vfr", "-c:v", "libx264", "-bf", str(bf), "-b_strategy", "0",
                         "-g", str(gop), "-keyint_min", str(gop), "-sc_threshold", "0", "-c:a", "aac", *args, *kind,
                         str(self.w.files / name)], check=True)
         return self.w.files / name
@@ -31,6 +31,21 @@ class Strict(Base, unittest.TestCase):
         self.two("v.mp4", "a.m4a")
         self.start("--section", "6-24")
         self.assertIn("源视频", self.ok("run", "p"))
+
+    def hls(self, section, **kw):
+        """20 秒一片的 HLS，一片里有好几个关键帧。"""
+        self.src("v.m3u8", "-an", secs=60, **kw)
+        self.w.info = self.w.fmt("v.m3u8")
+        self.start("--section", section)
+        return self.ok("run", "p")
+
+    def test_pause_with_close_keyframes(self):
+        """关键帧隔 0.3 秒：成品会从更早一点的关键帧开始，和源视频对时间时要算上这一点。"""
+        self.assertIn("源视频", self.hls("6-24", gop=3, v=PAUSE))
+
+    def test_two_frames_a_second(self):
+        """每秒 2 帧、带 B 帧：最后几帧的先后顺序会留下一个小空，是截取的边界，不是断档。"""
+        self.hls("26-46", gop=8, v="fps=2", bf=3)
 
     def test_gap_that_is_not_in_the_source(self):
         """下好的文件是连续的，切出来却缺 3 秒：不算源视频自带的。"""

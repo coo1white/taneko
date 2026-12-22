@@ -249,7 +249,8 @@ def verify(path, expected_s=None, max_gap=0.1, need_audio=False, need_video=True
     dur, ok = ts[-1] - ts[0], True
     msg = "视频时长 %.1f 秒" % dur if pk else "只有声音，时长 %.1f 秒" % dur
     vgap = max(max_gap, 1.5 * frame_period(pk))  # 低帧率时，一帧的间隔本身就可能超过 0.1 秒
-    gaps = [(b - a, "v", a - ts[0]) for (a, _), (b, _) in zip(pk, pk[1:]) if b - a > vgap and a < ts[-1] - 1.0]  # 最后 1 秒是截取的边界，不算接缝
+    gaps = [(b - a, "v", a - ts[0]) for (a, _), (b, _) in zip(pk, pk[1:]) if b - a > vgap
+            and a < ts[-1] - max(1.0, 4 * frame_period(pk))]    # 最后 1 秒（低帧率时是最后几帧）是截取的边界，不算接缝
     gaps += [(b[0] - a[0] - a[1], "a", a[0] + a[1] - ts[0]) for a, b in zip(ap, ap[1:]) if b[0] - a[0] - a[1] > max_gap]
     end = ap[-1][0] + ap[-1][1] - ts[0] if ap else 0
     if ap:
