@@ -34,30 +34,39 @@ def opener(headers=None, timeout=60):
     return fetch
 
 
-def playlist(text: str, base: str):
-    """解析媒体播放列表，返回 (init 地址或 None, [(开始秒, 时长秒, 地址)])。
-    直播（没有 ENDLIST）、加密、按字节范围存放的分片都不支持，抛 NoIndex。"""
+def playlist(text: str, base: str, a: float = 0.0, b: float = float("inf")):
+    """解析媒体播放列表，返回 (覆盖 [a, b] 秒的分片用的 init 地址或 None, [(开始秒, 时长秒, 地址)])。
+    不支持的抛 NoIndex：直播（没有 ENDLIST）、分片按字节范围存放、覆盖 [a, b] 的分片加密了或中途换了 init（编码变了）。"""
     if "#EXT-X-STREAM-INF" in text:
         raise NoIndex("这是总播放列表，不是某一个格式的")
     if "#EXT-X-ENDLIST" not in text:
         raise NoIndex("播放列表还没结束（可能是直播）")
-    init, segs, t, dur = None, [], 0.0, None
+    init, key, dur, t, segs, used = None, False, None, 0.0, [], set()
     for line in (l.strip() for l in text.splitlines()):
-        if line.startswith("#EXT-X-KEY") and "METHOD=NONE" not in line:
-            raise NoIndex("分片加密了")
         if line.startswith("#EXT-X-BYTERANGE") or (line.startswith("#EXT-X-MAP") and "BYTERANGE" in line):
             raise NoIndex("分片按字节范围存放，暂不支持")
-        if line.startswith("#EXT-X-MAP"):
+        if line.startswith("#EXT-X-KEY"):
+            key = "METHOD=NONE" not in line
+        elif line.startswith("#EXT-X-MAP"):
             m = re.search(r'URI="([^"]+)"', line)
             init = urllib.parse.urljoin(base, m.group(1)) if m else None
         elif line.startswith("#EXTINF:"):
-            dur = float(line[8:].split(",")[0])
+            m = re.match(r"#EXTINF:\s*(\d+\.?\d*)", line)
+            dur = float(m.group(1)) if m else None
         elif line and not line.startswith("#"):
-            segs.append((t, dur or 0.0, urllib.parse.urljoin(base, line)))
-            t, dur = t + (dur or 0.0), None
+            if dur is None:
+                raise NoIndex("播放列表没写清每一片的时长")
+            if t + dur > a and t < b:       # 只管要下的分片
+                if key:
+                    raise NoIndex("分片加密了")
+                used.add(init)
+            segs.append((t, dur, urllib.parse.urljoin(base, line)))
+            t, dur = t + dur, None
+    if len(used) > 1:
+        raise NoIndex("这一段中途换了编码")
     if len(segs) < 2:
         raise NoIndex("播放列表里不到 2 片")
-    return init, segs
+    return (used.pop() if used else None), segs
 
 
 def pick(segs: list, a: float, b: float) -> list:
@@ -83,7 +92,7 @@ def download(fetch, url: str, dst: Path, a: float, b: float, log=print, retries:
     if dst.exists() and have:
         return have["t0"]
     text = _retry(lambda *_: fetch(url), 0, 0, retries).decode("utf-8", "replace")
-    init, segs = playlist(text, getattr(fetch, "url", url))
+    init, segs = playlist(text, getattr(fetch, "url", url), a, b)
     idx = pick(segs, a, b)
     if not idx:
         raise NoIndex("播放列表里没有 %.0f～%.0f 秒" % (a, b))

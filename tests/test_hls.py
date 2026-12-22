@@ -102,6 +102,32 @@ class Hls(unittest.TestCase):
         rc, out, _ = self.fetch("10-20")
         self.assertEqual(rc, 0, out)
 
+    # ---------- 播放列表 ----------
+    def test_odd_playlists(self):
+        """只看要下的分片；写法不对的播放列表换分段下载，不报 Python 错误。"""
+        part = lambda n: "#EXTINF:10,\n%s.ts\n" % n  # noqa: E731
+        end = "#EXT-X-ENDLIST\n"
+        read = lambda text, a, b: hls.playlist("#EXTM3U\n" + text + end, "https://x.test/a/", a, b)  # noqa: E731
+        ad = KEY + part("ad") + "#EXT-X-KEY:METHOD=NONE\n" + part("1") + part("2")
+        self.assertEqual(len(read(ad, 12, 25)[1]), 3)           # 加密的是前面用不到的一片
+        with self.assertRaises(ranges.NoIndex):
+            read(ad, 5, 25)
+        two = '#EXT-X-MAP:URI="a.mp4"\n' + part("1") + part("2") + '#EXT-X-MAP:URI="b.mp4"\n' + part("3") + part("4")
+        self.assertTrue(read(two, 2, 12)[0].endswith("a.mp4"))  # 用这一段自己的文件头，不是最后一个
+        self.assertTrue(read(two, 22, 32)[0].endswith("b.mp4"))
+        for bad, a, b in ((two, 12, 32), ("#EXTINF:,\n1.ts\n" + part("2"), 0, 20), ("1.ts\n" + part("2"), 0, 20)):
+            with self.assertRaises(ranges.NoIndex):
+                read(bad, a, b)
+
+    def test_new_header_later_does_not_spoil_this_part(self):
+        """后半段换了分辨率：下前半段要用前半段的文件头，解码不能有错。"""
+        a, b = self.encode("x", kind="fmp4"), self.encode("y", kind="fmp4", size="128x96")
+        self.write(a.replace("#EXT-X-ENDLIST\n", "#EXT-X-DISCONTINUITY\n") + b[b.index("#EXT-X-MAP"):])
+        rc, out, mkv = self.fetch("10-20")
+        self.assertEqual(rc, 0, out)
+        r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(mkv), "-f", "null", "-"], capture_output=True, text=True)
+        self.assertEqual(r.stderr, "")
+
 
 if __name__ == "__main__":
     unittest.main()
