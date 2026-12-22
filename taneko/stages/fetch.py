@@ -144,8 +144,8 @@ class _Job:
             "-f", self.fmt, "--download-sections", "*%.3f-%.3f" % (ta, tb),
             # HLS 的时间常从 1.4 秒之类开始，让 ffmpeg 改成从 0 算；别的格式不能加，音画会差一点点
             "--downloader-args", "ffmpeg_i:-copyts" + " -start_at_zero" * bool(self.hls), "--merge-output-format", "mkv",
-            "-P", str(self.parts), "-o", path.name, self.url]     # 名字写死：单个文件时 yt-dlp 不会改成 mkv
-        return subprocess.call(cmd)
+            "-P", ".", "-o", path.name, self.url]     # 名字写死：单个文件时 yt-dlp 不会改成 mkv
+        return subprocess.call(cmd, cwd=self.parts)     # 不把路径给 yt-dlp：它会把里面的 $ 和 ~ 换掉
 
 
 def _set_aside(j: _Job, files: list, why: str) -> None:
@@ -168,7 +168,8 @@ def _fetch_whole(j: _Job) -> None:
         "-f", j.fmt, "--merge-output-format", "mkv", "--remux-video", "mkv", "--no-simulate", "--abort-on-unavailable-fragments",
         "-O", "before_dl:SIZES %(filesize,filesize_approx)d",
         "--progress-template", "download:GOT %(progress.downloaded_bytes)s %(info.format_id)s",
-        "-P", str(j.d), "-o", j.name.replace("%", "%%") + ".%(ext)s", j.url], stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        "-P", ".", "-o", j.name.replace("%", "%%").replace("$", "%(_|$)s") + ".%(ext)s", j.url],
+        cwd=j.d, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     rc = progress.from_ytdlp(p.stdout)
     rc = p.wait() or rc
     if rc == 0 and not j.out.exists():

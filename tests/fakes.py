@@ -51,7 +51,9 @@ if "-j" in a:                                    # 只取信息
 opt = lambda k: a[a.index(k) + 1]
 one = not infos[0].get("requested_formats")      # 画面和声音在一个文件里：不用合并，--merge-output-format 不管它，保持原来的格式
 ext = "mkv" if not one or "--remux-video" in a else infos[0].get("ext", "mp4")
-out = pathlib.Path(opt("-P")) / opt("-o").replace("%(ext)s", ext).replace("%%", "\0").replace("%(title)s", "TITLE").replace("\0", "%")
+grow = lambda p: os.path.expandvars(os.path.expanduser(p))      # 和真的一样：-P 和 -o 里的 $HOME、~ 会被换掉
+out = pathlib.Path(grow(opt("-P"))) / grow(opt("-o")).replace("%(ext)s", ext).replace("%%", "\0").replace("%(title)s", "TITLE").replace("%(_|$)s", "$").replace("\0", "%")
+out.parent.mkdir(parents=True, exist_ok=True)
 if "--download-sections" in a:                   # 截一片：和真的一样靠 ffmpeg，-copyts 保留绝对时间
     sec = lambda t: sum(float(v) * 60 ** i for i, v in enumerate(reversed(t.split(":"))))
     s, e = map(sec, opt("--download-sections").lstrip("*").split("-"))

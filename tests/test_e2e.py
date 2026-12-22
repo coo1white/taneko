@@ -43,6 +43,18 @@ class Works(unittest.TestCase):
             w.source = w.make("v.mp4", 20)
             self.assertIn("下载整条视频", self.go(w))
 
+    def test_names_with_a_dollar_sign(self):
+        """yt-dlp 会把 -P 和 -o 里的 $HOME 换成真的目录，视频就跑到别处去了。"""
+        for section in ([], ["--section", "10-20"]):
+            with fakes.World() as w:
+                w.env["TANEKO_PROJECTS"] = str(w.dir / "my$HOME")
+                w.source = w.make("v.mp4", 30)
+                w.info = w.fmt("v.mp4", protocol="http_dash_segments")
+                self.assertEqual(w.taneko("init", "a$HOME", "https://x.test/v", "--browser", "none", *section)[0], 0)
+                rc, out = w.taneko("run", "a$HOME")
+                self.assertEqual(rc, 0, out)
+                self.assertTrue((w.dir / "my$HOME" / "a$HOME" / "a$HOME.mkv").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
