@@ -118,9 +118,14 @@ def download(fetch, url: str, dst: Path, a: float, b: float, log=print, retries:
     folder.mkdir(parents=True, exist_ok=True)
     _put(state, json.dumps(want).encode())
     jobs = ([("init", init)] if init else []) + [("%06d" % i, segs[i][2]) for i in idx]
-    have = sum(1 for n, _ in jobs if (folder / n).exists())
-    if have:
-        log("  接着上次下：已有 %d / %d 片" % (have, len(jobs)))
+    have = [(folder / n, u) for n, u in jobs if (folder / n).exists()]
+    # 最后一片再下一次，内容不一样就是网站重新转码了。不能比地址，很多网站每次给的都不同；也不能比大小，常常正好一样
+    if have and _retry(lambda *_: fetch(have[-1][1]), 0, 0, retries) != have[-1][0].read_bytes():
+        log("  网站上的视频变了（例如重新转码），以前下的接不上，从头下")
+        shutil.rmtree(folder)
+        folder.mkdir()
+    elif have:
+        log("  接着上次下：已有 %d / %d 片" % (len(have), len(jobs)))
     got = 0
     with contextlib.closing(Bar(len(jobs), "片", out)) as bar:
         for k, (name, u) in enumerate(jobs, 1):

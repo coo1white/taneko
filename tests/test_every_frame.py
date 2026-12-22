@@ -53,6 +53,18 @@ class EveryFrame(unittest.TestCase):
                 self.assertEqual(rc, 0, out)
                 self.assertEqual(self.missing(self.w.projects / name / (name + ".mkv"), "h.m3u8", 2.1, 12, "v"), [])
 
+    def test_site_encoded_the_video_again(self):
+        """HLS 下到一半停了，网站又把视频重新转码，分片数和时长都没变：新旧分片不能拼在一起。"""
+        self.encode("h", secs=20)
+        self.w.server.fault = lambda p, n: "500" if p == "h_005.ts" else None
+        self.assertEqual(self.fetch("2-14")[0], 1)
+        self.w.server.fault = None
+        self.encode("h", secs=20, extra=["-vf", "negate"])
+        rc, out, mkv = self.fetch("2-14")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.missing(mkv, "h.m3u8", 2.1, 14), [])
+        self.assertIn("重新转码", out)
+
 
 if __name__ == "__main__":
     unittest.main()
