@@ -203,13 +203,16 @@ def _formats(j: _Job) -> list:
 
 def _fetch_ranges(j: _Job, w0: float, w1: float, tries: int = 3) -> None:
     """按索引下载这一段（见 ranges.py）。地址被拒（403）就重新取地址接着下；格式没有索引，
-    或换了 tries 次地址都被拒，抛 NoIndex，由调用方改用分段下载。"""
-    for n in range(1, tries + 1):
+    或连续 tries 次都被拒、一个字节也没多下到，抛 NoIndex，由调用方改用分段下载。"""
+    n, most = 0, 0
+    while n < tries:
         try:
             return _ranges_once(j, w0, w1)
         except ranges.Refused:
+            have = sum(p.stat().st_size for p in j.parts.rglob("*") if p.is_file())
+            n, most = 1 if have > most else n + 1, max(have, most)      # 有进度就重新数
             print("网站一直拒绝这个地址（403），重新取地址再试（第 %d/%d 次）。已下的部分不会丢。" % (n, tries), flush=True)
-    raise ranges.NoIndex("换了 %d 次地址都被拒绝（403）" % tries)
+    raise ranges.NoIndex("连着换了 %d 次地址都被拒绝（403）" % tries)
 
 
 def _ranges_once(j: _Job, w0: float, w1: float) -> None:

@@ -463,17 +463,17 @@ class Ranges(unittest.TestCase):
             tries.append(1)
             if len(tries) < 3:
                 raise ranges.Refused("403")
-        old = fetch._ranges_once
+        old, j = fetch._ranges_once, SimpleNamespace(parts=Path("no-such-folder"))
         fetch._ranges_once = once
         try:
             with redirect_stdout(io.StringIO()) as out:
-                fetch._fetch_ranges(None, 0, 10)
+                fetch._fetch_ranges(j, 0, 10)
             self.assertEqual(len(tries), 3)
             self.assertIn("重新取地址", out.getvalue())
             tries.clear()
             fetch._ranges_once = lambda j, a, b: (_ for _ in ()).throw(ranges.Refused("403"))
             with redirect_stdout(io.StringIO()), self.assertRaises(ranges.NoIndex):
-                fetch._fetch_ranges(None, 0, 10)           # 三次都被拒：改用分段下载
+                fetch._fetch_ranges(j, 0, 10)           # 三次都被拒：改用分段下载
         finally:
             fetch._ranges_once = old
 
