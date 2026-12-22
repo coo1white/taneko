@@ -45,7 +45,7 @@ class Case:
             p.start()
             self.addCleanup(p.stop)
 
-    def serve(self, answer):
+    def serve(self, answer, timeout=10):
         """起一个服务器，第 n 次请求 a..b 时原样发回 answer(n, a, b) 这些字节；返回 getter。"""
         asked = self.asked
 
@@ -57,14 +57,16 @@ class Case:
                         a, b = [int(x) for x in line.decode().split("=")[1].split("-")]
                 asked.append((a, b))
                 try:
-                    self.wfile.write(answer(len(asked), a, b))
+                    out = answer(len(asked), a, b)
+                    for blk in [out] if isinstance(out, bytes) else out:
+                        self.wfile.write(blk)
                 except OSError:      # 对方不想要剩下的，先挂断了
                     pass
-        s = socketserver.TCPServer(("127.0.0.1", 0), H)
+        s = socketserver.ThreadingTCPServer(("127.0.0.1", 0), H)
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
         threading.Thread(target=s.serve_forever, args=(0.02,), daemon=True).start()
-        return ranges.getter("http://127.0.0.1:%d/v" % s.server_address[1], timeout=10)
+        return ranges.getter("http://127.0.0.1:%d/v" % s.server_address[1], timeout=timeout)
 
     def download(self, get, **kw):
         ranges.download(get, self.dst, INIT, LO, HI, len(DATA), log=lambda *_: None, chunk=40_000, **kw)
@@ -152,6 +154,21 @@ class Broken(Case, unittest.TestCase):
 
     def test_every_connection_breaks_early(self):
         self.check_good(lambda n, a, b: good(a, b)[:9000])
+
+    def test_every_connection_stalls_early(self):
+        """收到一些以后不再动，等到超时：收到的也要算数，不能因为不满 64 KiB 就丢掉。"""
+        def answer(n, a, b):
+            yield good(a, b)[:30_000]
+            if b - a > 30_000:
+                threading.Event().wait(1.5)
+        self.download(self.serve(answer, timeout=0.5))
+        self.assertTrue(self.dst.read_bytes() == WANT)
+        self.assertLess(len(self.asked), 20)
+
+    def test_a_few_bytes_each_time_is_not_progress(self):
+        """每次只给几个字节的服务器：停下来说清楚，不能一直下几个星期。"""
+        self.check_stops(lambda n, a, b: good(a, a + 9) if n > 2 else good(a, b))
+        self.assertLess(len(self.asked), 8)
 
     def test_nothing_arrives(self):
         self.check_stops(lambda n, a, b: good(a, b)[:9000] if n < 3 else good(a, b)[:60])

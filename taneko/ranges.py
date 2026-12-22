@@ -62,7 +62,7 @@ def plain_errors():
 
 
 def getter(url: str, headers=None, timeout=60):
-    """返回 get(a, b, sink=None)：读字节 a..b（含两端）。给了 sink 就边收边交给它（每次 64 KiB），否则返回全部字节。
+    """返回 get(a, b, sink=None)：读字节 a..b（含两端）。给了 sink 就边收边交给它（每次最多 64 KiB），否则返回全部字节。
     读过一次后，get.total 是服务器报的文件总大小（没报则为 None）。"""
     def get(a, b, sink=None):
         h, data, n, want = dict(headers or {}, Range="bytes=%d-%d" % (a, b)), [], 0, b - a + 1
@@ -79,7 +79,7 @@ def getter(url: str, headers=None, timeout=60):
                 get.total = int(m[3])
                 want = min(b + 1, get.total) - a   # 要的范围超过了文件末尾，服务器只给到末尾
             left = min(want, max(0, int(m[2]) + 1 - a))
-            for blk in iter(lambda: r.read(min(65536, left - n)), b""):   # 多给的不要
+            for blk in iter(lambda: r.read1(min(65536, left - n)), b""):   # 多给的不要；read1：到了多少给多少，断了不丢
                 (sink or data.append)(blk)
                 n += len(blk)
         if n != want:
@@ -248,7 +248,7 @@ def download(get, dst: Path, init: int, lo: int, hi: int, size: int, log=print, 
         try:
             get(a, min(a + chunk - 1, init - 1 if got[0] < init else hi), sink)
         except OSError:
-            if got[0] == have:
+            if got[0] < have + 4096:   # 每次只给几个字节的，会下几个星期，不如停下来说清楚
                 raise
             time.sleep(1)   # 断之前收到了一些，就不算失败：歇一下，从断的地方接着要
     with open(part, "ab") as f:
