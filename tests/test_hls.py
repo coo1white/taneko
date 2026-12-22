@@ -74,6 +74,31 @@ class Hls(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("已有 2 / 5 片", out)
 
+    def test_changed_playlist_drops_old_segments(self):
+        """播放列表变了（片数不同），以前下的分片不能混进来。"""
+        def f(u):
+            return ("#EXTM3U\n" + "".join("#EXTINF:2,\n%d.ts\n" % i for i in range(f.n)) + "#EXT-X-ENDLIST\n").encode() if ".m3u8" in u else f.seg(u)
+        dst, quiet = self.w.dir / "m.ts", dict(log=lambda *_: None, out=io.StringIO())
+        f.n, f.seg = 3, lambda u: b"Gold" if "0.ts" in u else b"<html>"
+        with self.assertRaises(ranges.NoIndex):
+            hls.download(f, "https://x.test/h.m3u8", dst, 0, 6, **quiet)
+        f.n, f.seg = 4, lambda u: b"Gnew"
+        hls.download(f, "https://x.test/h.m3u8", dst, 0, 8, **quiet)
+        self.assertEqual(dst.read_bytes(), b"Gnew" * 4)
+
+    def test_force_downloads_bad_files_again(self):
+        """服务器给过一片错的内容：结果没通过检查，重跑还用那个文件；--force 要真的重新下载。"""
+        self.encode("h", kind="fmp4")
+        seg = self.w.files / "h_006.m4s"
+        good = seg.read_bytes()
+        seg.write_bytes(b"<html>login</html>" * 50)
+        rc, out, _ = self.fetch("10-20")
+        self.assertEqual(rc, 1)
+        self.assertIn("--force", out)
+        seg.write_bytes(good)
+        rc, out = self.w.taneko("fetch", "p", "--force")
+        self.assertEqual(rc, 0, out)
+
     def test_broken_state_file_does_not_block_reruns(self):
         self.encode("h")
         parts = self.w.projects / "p" / "_parts"
@@ -194,7 +219,7 @@ class Hls(unittest.TestCase):
         self.in_sync("v.mp4", "h.m3u8")
 
     def test_hls_video_with_https_audio(self):
-        self.encode("h", av="v", extra=["-bf", "0"])
+        self.encode("h", av="v", seg=3, gop=3, extra=["-bf", "0"])      # 关键帧在 9 秒，比要的 11 秒早：声音也要从那里下
         self.w.make("a.m4a", 30, audio=True)
         self.in_sync("h.m3u8", "a.m4a")
 
