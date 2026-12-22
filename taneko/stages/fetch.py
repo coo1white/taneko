@@ -10,6 +10,7 @@
   旧的“半截文件”（<name>.mkv 比应有的短）会被当作种子接着用，不用从头来。
 “下载完整”只有一个标准：stitch.duration_ok。
 """
+import itertools
 import json
 import shutil
 import subprocess
@@ -30,13 +31,18 @@ def expected_duration(meta: dict):
     return b - a
 
 
+def _need_tools() -> None:
+    for t in ("ffmpeg", "ffprobe"):
+        shutil.which(t) or die("找不到 %s，没法检查视频有没有下完。运行 doctor 看怎么装" % t)
+
+
 def done(d: Path, meta: dict) -> bool:
     v = video_path(d, meta)
     exp = expected_duration(meta)
     if not v.exists() or (exp is not None and (d / "_parts").exists()):
         return False
-    dur = stitch.video_duration(v)
-    return exp is None or dur is None or stitch.duration_ok(dur, exp)
+    _need_tools()
+    return stitch.duration_ok(stitch.video_duration(v), exp or 0)   # 整条只看能不能读出时长：没写完的 mkv 读不出
 
 
 CONNECTIONS_HELP = "一个文件同时开几条连接（默认 1，或 meta.json 的 fetch.connections）；建议 4，开太多容易被限速或 403"
@@ -81,8 +87,22 @@ class _Job:
         return subprocess.call(cmd)
 
 
+def _set_aside(j: _Job, files: list, why: str) -> None:
+    """不能接着用的旧文件移到 _old1、_old2……里，不删。"""
+    old = next(p for p in (j.d / ("_old%d" % n) for n in itertools.count(1)) if not p.exists())
+    try:
+        old.mkdir()
+        for f in files:
+            f.rename(old / f.name)
+    except OSError as e:
+        die("旧文件移不开（是不是正开着？关掉它再重跑）：%s" % e)
+    print("%s，移到 %s，不要了可以删" % (why, old))
+
+
 def _fetch_whole(j: _Job) -> None:
     """整条视频：yt-dlp 直接下，断了重跑会从 .part 接着下；下完检查视频和音频。"""
+    if j.out.exists() and not stitch.video_duration(j.out):     # 留着的话，yt-dlp 会说已经下过
+        _set_aside(j, [j.out], "%s 没写完或打不开" % j.out.name)
     print("下载整条视频，格式 %s（断了重跑同一条命令，会接着下）" % j.fmt, flush=True)
     print("正在取视频地址（有时要等十几秒）……", flush=True)
     p = subprocess.Popen(j.ytdlp + ["-q", "--no-warnings", "--progress", "--newline"] + j.cookies + j.conn + [
@@ -217,6 +237,7 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
 
 
 def cmd_fetch(a) -> None:
+    _need_tools()
     j = _Job(a)
     if not j.sec.get("download"):
         return _fetch_whole(j)

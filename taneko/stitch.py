@@ -143,7 +143,7 @@ def tolerance(expected: float) -> float:
 
 
 def duration_ok(actual: float, expected: float) -> bool:
-    return actual >= expected - tolerance(expected)
+    return actual > 0 and actual >= expected - tolerance(expected)   # 0 秒：空文件或打不开
 
 
 def _split(src, dst, kind, workdir):

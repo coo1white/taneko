@@ -66,6 +66,39 @@ class WhichFile(Base, unittest.TestCase):
         self.assertTrue(self.out.exists())
 
 
+class Broken(Base, unittest.TestCase):
+    """空文件、打不开的文件、没写完的文件，都不算下完；重跑能下好，旧文件不删。"""
+
+    def redo(self, *section):
+        self.assertEqual(self.state(), "next")
+        self.ok("run", "p")
+        self.assertGreater(stitch.video_duration(self.out), 4)
+        self.assertEqual(self.state(), "done")
+
+    def test_empty_file_whole(self):
+        self.init()
+        self.out.write_bytes(b"")
+        self.redo()
+
+    def test_empty_file_short_section(self):
+        self.init("--section", "4-9")       # 6 秒以内：容差比整段还长
+        self.out.write_bytes(b"")
+        self.redo()
+
+    def test_unfinished_file_whole(self):
+        self.init()
+        self.half(self.out)
+        size = self.out.stat().st_size
+        self.redo()
+        self.assertEqual((self.d / "_old1" / "p.mkv").stat().st_size, size)
+
+    def test_own_whole_file_still_counts(self):
+        self.init()
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(self.w.source), "-c", "copy", str(self.out)], check=True)
+        self.assertEqual(self.state(), "done")
+        self.assertIn("跳过（已完成）", self.ok("run", "p"))
+
+
 class BadMeta(Base, unittest.TestCase):
     BAD = {"逗号": '{"source_url": "u"\n "section": {}}', "列表": "[]", "section": '{"source_url": "u", "section": "4-14"}',
            "fetch": '{"source_url": "u", "fetch": "firefox"}', "范围": '{"source_url": "u", "section": {"download": "abc"}}'}
@@ -98,6 +131,18 @@ class BadMeta(Base, unittest.TestCase):
         self.assertIn("p  下一步：", out)
         rows = json.loads(self.ok("status", "--json"))["projects"]
         self.assertEqual([(r["project"], r["next"], bool(r.get("error"))) for r in rows], [("a坏的", "fetch", True), ("p", "fetch", False)])
+
+
+class NoFfprobe(Base, unittest.TestCase):
+    def test_says_so_instead_of_guessing(self):
+        self.init("--section", "4-14")
+        self.out.write_bytes(b"half")
+        which = shutil.which
+        with mock.patch("shutil.which", lambda t, *a, **k: None if t == "ffprobe" else which(t, *a, **k)):
+            with self.assertRaisesRegex(core.Fail, "ffprobe"):
+                fetch.done(self.d, json.loads((self.d / "meta.json").read_text("utf-8")))
+            with self.assertRaisesRegex(core.Fail, "ffprobe"):      # 不能下完整段才发现没法检查
+                fetch.cmd_fetch(mock.Mock(project=str(self.d)))
 
 
 if __name__ == "__main__":
