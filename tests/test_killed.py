@@ -112,6 +112,27 @@ class Killed(test_done.Base, unittest.TestCase):
         self.assertEqual(self.w.taneko("run", "p")[0], 1)
         self.assertFalse(self.out.exists() or left.exists())
 
+    def test_whole_finished_file_of_another_quality_is_not_taken(self):
+        """下完没改名就被停掉，重跑时网站给了别的画质：成品要是新下的那个。"""
+        self.init()
+        self.ok("run", "p")
+        self.out.rename(self.d / "p.taneko-18.mkv")
+        self.w.source, self.w.info["format_id"] = self.big(), "22"
+        self.ok("run", "p")
+        self.assertEqual(sizes(self.out), {"128"})
+        self.assertEqual(list(self.d.glob("p.taneko-*")), [])
+
+    def test_whole_streams_an_old_version_finished_are_used(self):
+        """旧版本下完了画面和声音、合并时被停掉：已经没有 .part，但也要接着用，不能从头下。"""
+        self.init()
+        for left in ("p.f137.mp4", "p.f137.mp4.part"):
+            (self.d / left).write_bytes(b"")
+            self.ok("run", "p")
+            out = self.w.calls()[-1]
+            self.assertEqual(out[out.index("-o") + 1], "p.%(ext)s", left)
+            (self.d / left).unlink()
+            self.out.unlink()
+
     def test_other_quality_whole(self):
         """整条：yt-dlp 只按文件名接着下，会把两种画质的文件接在一起。"""
         self.init()
