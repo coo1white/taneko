@@ -7,6 +7,7 @@
 import contextlib
 import http.client
 import json
+import re
 import struct
 import time
 import urllib.error
@@ -67,15 +68,18 @@ def getter(url: str, headers=None, timeout=60):
         h, data, n, want = dict(headers or {}, Range="bytes=%d-%d" % (a, b)), [], 0, b - a + 1
         with plain_errors(), urllib.request.urlopen(urllib.request.Request(ascii_url(url), headers=h), timeout=timeout) as r:
             # 先核对再收：有的服务器或代理给整个文件、别的位置，或者一个登录网页（HTTP 200）
-            span, _, total = (r.headers.get("Content-Range") or "").rpartition("/")
-            if r.status != 206 or span.split("-")[0].strip("bytes =") != str(a):
+            m = re.match(r"\D*(\d{1,18})-(\d{1,18})/(\d{1,18}(?!\d)|\*)", r.headers.get("Content-Range") or "")
+            how = " ".join(v for k, v in r.headers.items() if k.lower() in ("content-encoding", "transfer-encoding"))
+            if r.status != 206 or not m or int(m[1]) != a or re.search("gzip|deflate|br|zstd|compress|dc[bz]", how, re.I) \
+                    or getattr(r, "length", None) not in (None, want, int(m[2]) + 1 - a):     # 压缩过的不能用；没写明的，长度对不上
                 raise NotServed("服务器给的不是要的那一段（HTTP %d）" % r.status)
-            if total.isdigit():
-                if get.total not in (None, int(total)):
+            if m[3] != "*":
+                if get.total not in (None, int(m[3])) or int(m[3]) <= a:
                     raise OSError("服务器上的文件变了")
-                get.total = int(total)
+                get.total = int(m[3])
                 want = min(b + 1, get.total) - a   # 要的范围超过了文件末尾，服务器只给到末尾
-            for blk in iter(lambda: r.read(min(65536, want - n)), b""):   # 多给的不要
+            left = min(want, max(0, int(m[2]) + 1 - a))
+            for blk in iter(lambda: r.read(min(65536, left - n)), b""):   # 多给的不要
                 (sink or data.append)(blk)
                 n += len(blk)
         if n != want:

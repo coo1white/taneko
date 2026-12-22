@@ -1,4 +1,5 @@
 """按索引下载遇到不听话的服务器、坏索引、写了一半的文件时：要么下对，要么说清楚，不能留下坏视频（ranges.py）。"""
+import gzip
 import json
 import os
 import random
@@ -102,6 +103,41 @@ class WrongBytes(Case, unittest.TestCase):
 
     def test_more_than_asked(self):
         self.check_good(lambda n, a, b: good(a, b + 5000))
+
+    def test_compressed_answer(self):
+        """压缩过的内容写进文件就是坏数据。写在哪一行都要认出来；没写明的，长度和 Content-Range 对不上。"""
+        for head in ("Content-Encoding: gzip\r\n", "Content-Encoding: identity\r\nContent-Encoding: x-gzip\r\n", "Transfer-Encoding: gzip\r\n",
+                     "Content-Encoding: br\r\n", ""):
+            with self.subTest(head):
+                self.asked.clear()
+                self.dst.unlink(missing_ok=True)
+                self.check_good(lambda n, a, b: reply(206, gzip.compress(DATA[a:b + 1]), "%d-%d/%d" % (a, b, len(DATA)), head) if n % 2 else good(a, b))
+
+    def test_not_compressed(self):
+        for head in ("Content-Encoding: identity\r\n", "Content-Encoding: \r\n", "Content-Encoding: utf-8\r\n"):
+            with self.subTest(head):
+                self.dst.unlink(missing_ok=True)
+                self.asked.clear()
+                self.check_good(lambda n, a, b: reply(206, DATA[a:b + 1], "%d-%d/%d" % (a, b, len(DATA)), head))
+                self.assertEqual(len(self.asked), 6)
+
+    def test_content_range_that_contradicts_itself(self):
+        for bad in ("%d-%d/5", "%d-%d/*", "%d-%d/" + "9" * 5000):     # 总大小比起点还小；说只给 10 字节，却给了一整块；数大得离谱
+            with self.subTest(bad[:9]):
+                self.asked.clear()
+                self.dst.unlink(missing_ok=True)
+                self.check_good(lambda n, a, b: reply(206, DATA[a:a + 10] + b"\0" * (b - a - 9), bad % (a, a + 9)) if n == 3 else
+                                reply(206, DATA[a:b + 1], "%d-%d/*" % (a, b)))
+
+    def test_nothing_after_the_end_of_the_file(self):
+        """文件比说好的短，服务器对末尾以后的请求回 206、0 个字节：停下来说清楚，不能不停地问下去。"""
+        def answer(n, a, b):
+            if n > 50:
+                return b""
+            d = DATA[:200_000][a:b + 1]
+            return reply(206, d, "%d-%d/200000" % (a, a + len(d) - 1))
+        self.check_stops(answer)
+        self.assertLess(len(self.asked), 20)
 
     def test_the_file_changed_on_the_server(self):
         new = DATA[::-1] + b"more"
