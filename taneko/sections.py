@@ -132,7 +132,8 @@ def _finish(j, plan: list, seed: Path, use_seed: bool, expected: float) -> None:
     try:
         stitch.assemble(tmp, [p["file"] for p in plan], seed=seed if use_seed else None, workdir=j.parts)
     except RuntimeError as e:
-        die("拼接失败：%s\n分片都还在 %s，不会丢。%s" % (e, j.parts, "\n旧的半截文件可能不是这一段的。" + NO_SEED if use_seed else ""))
+        die("拼接失败：%s\n分片都还在 %s，不会丢。%s" % (e, j.parts, "\n旧的半截文件可能不是这一段的。" + NO_SEED if use_seed
+                                                       else "重跑还是这样，就加 --force 重新下载。"))
     ok, msg = stitch.verify(tmp, expected_s=expected)
     print("拼接结果：" + msg)
     if not ok:

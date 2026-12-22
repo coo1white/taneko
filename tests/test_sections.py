@@ -163,6 +163,18 @@ class Again(Case, unittest.TestCase):
         self.assertIn("已经存在且完整", self.fetch())
         self.assertIn("已完成", self.w.taneko("status")[1])
 
+    def test_short_piece_has_a_way_out(self):
+        """某一片短了不到 3 秒：单片检查放过了，拼接时才发现。每次重跑都一样，提示里要有出路。"""
+        self.world("10-70")
+        self.fetch("--chunk", "30", "--keep")
+        self.out.unlink()
+        p0 = next(self.parts.glob("p0*.mkv"))
+        p0.replace(TMP / "whole.mkv")
+        subprocess.run(FF + ["-copyts", "-i", str(TMP / "whole.mkv"), "-to", "37.2", "-c", "copy", str(p0)], check=True)
+        self.assertIn("--force", self.fetch("--chunk", "30", rc=1))
+        self.fetch("--chunk", "30", "--force")
+        self.assertGreater(self.length(), 59)
+
 
 class Half(Case, unittest.TestCase):
     """旧的半截文件。"""
