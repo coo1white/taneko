@@ -236,18 +236,14 @@ def _ranges_once(j: _Job, w0: float, w1: float) -> None:
     j.parts.mkdir(exist_ok=True)
     for f, get, dst, init, size, lo, hi in todo:
         print("按索引下载格式 %s：%.1f MiB（整个文件 %.1f MiB）" % (f["format_id"], (init + hi - lo + 1) / 2**20, size / 2**20))
-    bar, fin, last = progress.Bar(sum(t[3] + t[6] - t[5] + 1 for t in todo)), [0, 0], [0]   # 所有格式合起来一个进度
-    for f, get, dst, init, size, lo, hi in todo:
-        def tick(have, got, fin=list(fin)):
-            last[0] = fin[1] + got
-            bar.update(fin[0] + have, last[0])
-        try:
+    fin, last = [0, 0], [0]
+    with contextlib.closing(progress.Bar(sum(t[3] + t[6] - t[5] + 1 for t in todo))) as bar:     # 所有格式合起来一个进度
+        for f, get, dst, init, size, lo, hi in todo:
+            def tick(have, got, fin=list(fin)):
+                last[0] = fin[1] + got
+                bar.update(fin[0] + have, last[0])
             ranges.download(get, dst, init, lo, hi, size, log=bar.note, tick=tick)
-        except OSError:
-            bar.close()
-            raise
-        fin = [fin[0] + init + hi - lo + 1, last[0]]
-    bar.close()
+            fin = [fin[0] + init + hi - lo + 1, last[0]]
     _cut(j, files, w0, w1, shift or 0.0)
 
 
@@ -260,6 +256,10 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
     pk = stitch.video_packets(vids[0]) or stitch.audio_packets(vids[0])
     if not pk:
         die("%s 读不出内容。删掉 %s 再重跑 fetch。" % (vids[0].name, j.parts))
+    for p in [p for p, _ in files if p.name.startswith("h_")]:      # 分片里的时间中途从头算（插了广告、直播重连）：起点和音画都会错开几秒
+        ts = [float(x[0]) for x in stitch._probe(p, "packet=dts_time", "v:0") or stitch._probe(p, "packet=dts_time", "a:0") if x[0] not in ("", "N/A")]
+        if any(b < a - 1 for a, b in zip(ts, ts[1:])):
+            die(sections.SPLICED)
     t0, tmp = pk[0][0] - off(vids[0]), j.parts / "_out.mkv"
     if pk[0][1] is False and t0 < w0 and not any(key and t - off(vids[0]) <= w0 + 0.6 for t, key in pk):
         raise ranges.NoIndex("起点附近没有关键帧，画面会晚几秒才开始")
