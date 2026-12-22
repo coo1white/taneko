@@ -8,6 +8,7 @@
 import http.client
 import json
 import struct
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -211,8 +212,14 @@ def download(get, dst: Path, init: int, lo: int, hi: int, size: int, log=print, 
 
     def once(*_):       # 每次（包括重试）都从文件里已有的字节接着要
         f.flush()
+        have = got[0]
         a = got[0] if got[0] < init else lo + got[0] - init
-        get(a, min(a + chunk - 1, init - 1 if got[0] < init else hi), sink)
+        try:
+            get(a, min(a + chunk - 1, init - 1 if got[0] < init else hi), sink)
+        except OSError:
+            if got[0] == have:
+                raise
+            time.sleep(1)   # 断之前收到了一些，就不算失败：歇一下，从断的地方接着要
     with open(part, "ab") as f:
         while got[0] < total:
             _retry(once, 0, 0, retries)
@@ -222,7 +229,6 @@ def download(get, dst: Path, init: int, lo: int, hi: int, size: int, log=print, 
 
 def _retry(get, a, b, retries):
     """网络错误重试 retries 次；403 按 REFUSED_WAITS 等一等再试，还被拒就抛 Refused。"""
-    import time
     n, waits = 0, list(REFUSED_WAITS)
     while True:
         try:

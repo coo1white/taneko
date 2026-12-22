@@ -107,6 +107,16 @@ class WrongBytes(Case, unittest.TestCase):
 class Broken(Case, unittest.TestCase):
     """连接出问题。"""
 
+    def test_every_answer_is_short(self):
+        self.check_good(lambda n, a, b: good(a, min(b, a + 6999)))
+
+    def test_every_connection_breaks_early(self):
+        self.check_good(lambda n, a, b: good(a, b)[:9000])
+
+    def test_nothing_arrives(self):
+        self.check_stops(lambda n, a, b: good(a, b)[:9000] if n < 3 else good(a, b)[:60])
+        self.assertLess(len(self.asked), 8)
+
     def test_not_http(self):
         self.check_good(lambda n, a, b: b"hello\r\n\r\n" if n == 3 else good(a, b))
         self.dst.unlink()
