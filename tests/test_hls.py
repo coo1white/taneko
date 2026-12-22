@@ -128,6 +128,15 @@ class Hls(unittest.TestCase):
         r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(mkv), "-f", "null", "-"], capture_output=True, text=True)
         self.assertEqual(r.stderr, "")
 
+    def test_packed_audio_goes_to_sections(self):
+        """分片是裸 AAC（没有时间戳），拼起来对不上时间：换分段下载，而不是每次都失败。"""
+        self.encode("h", av="v")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=duration=30", "-c:a", "aac", "-f", "segment",
+                        "-segment_time", "2", "-segment_format", "adts", "-segment_list", "p.m3u8", "p_%03d.aac"],
+                       check=True, cwd=self.w.files)
+        out = self.fetch("10-20", self.w.fmt("h.m3u8"), self.w.fmt("p.m3u8", vcodec="none", acodec="aac"))[1]
+        self.assertIn("不能按索引下载", out)
+
 
 if __name__ == "__main__":
     unittest.main()

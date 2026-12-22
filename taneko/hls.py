@@ -111,6 +111,8 @@ def download(fetch, url: str, dst: Path, a: float, b: float, log=print, retries:
         for k, (name, u) in enumerate(jobs, 1):
             if not (folder / name).exists():
                 data = _retry(lambda *_, u=u: fetch(u), 0, 0, retries)
+                if not init and data[:1] != b"G":      # 每个 TS 包都以 G 开头；裸 AAC 之类没有时间戳，拼起来对不上时间
+                    raise NoIndex("分片不是 TS，也没有文件头")
                 _put(folder / name, data)
                 got += len(data)
             bar.update(k, got)
