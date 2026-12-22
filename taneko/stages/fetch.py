@@ -136,8 +136,7 @@ class _Job:
         cmd = self.ytdlp + self.cookies + self.conn + [
             "-f", self.fmt, "--download-sections", "*%.3f-%.3f" % (ta, tb),
             "--downloader-args", "ffmpeg_i:-copyts", "--merge-output-format", "mkv",
-            "--remux-video", "mkv", "--ppa", "VideoRemuxer+ffmpeg_i:-copyts",     # 画面和声音在一个文件里时不用合并，要另外换成 mkv
-            "-P", str(self.parts), "-o", path.stem + ".%(ext)s", self.url]
+            "-P", str(self.parts), "-o", path.name, self.url]     # 名字写死：单个文件时 yt-dlp 不会改成 mkv
         return subprocess.call(cmd)
 
 

@@ -49,8 +49,8 @@ if "-j" in a:                                    # 只取信息
         print(json.dumps(info))
     sys.exit(0)
 opt = lambda k: a[a.index(k) + 1]
-one = not infos[0].get("requested_formats")      # 画面和声音在一个文件里：不用合并，要 --remux-video 才会变成 mkv
-ext = "mp4" if one and "--remux-video" not in a else "mkv"
+one = not infos[0].get("requested_formats")      # 画面和声音在一个文件里：不用合并，--merge-output-format 不管它，保持原来的格式
+ext = "mkv" if not one or "--remux-video" in a else infos[0].get("ext", "mp4")
 out = pathlib.Path(opt("-P")) / opt("-o").replace("%(ext)s", ext).replace("%%", "\0").replace("%(title)s", "TITLE").replace("\0", "%")
 if "--download-sections" in a:                   # 截一片：和真的一样靠 ffmpeg，-copyts 保留绝对时间
     sec = lambda t: sum(float(v) * 60 ** i for i, v in enumerate(reversed(t.split(":"))))
@@ -59,12 +59,12 @@ if "--download-sections" in a:                   # 截一片：和真的一样�
         sys.exit(1)
     if out.name.startswith("p") and out.name[1].isdigit():      # 正式的片（不是试探的小片）可以换成坏的源
         plan["source"] = plan.get("piece_source") or plan["source"]
-    keep = ["-copyts"] if not one or "VideoRemuxer+ffmpeg_i:-copyts" in a else []     # 换封装时不说明，时间就从 0 算
+    keep = [] if one and "--remux-video" in a and "VideoRemuxer+ffmpeg_i:-copyts" not in a else ["-copyts"]     # 换封装时不说明，时间就从 0 算
     ins = []
     for src in [plan["source"]] + plan.get("audio", []):    # 声音是另一个文件时，两边各自跳到起点
         ins += ["-ss", str(s), "-t", str(e - s)] + keep + ["-i", src]
     maps = ["-map", "0", "-map", "1:a"] if plan.get("audio") else []
-    sys.exit(subprocess.call(["ffmpeg", "-v", "error", "-y", "-nostdin"] + ins + maps + ["-c", "copy", str(out)]))
+    sys.exit(subprocess.call(["ffmpeg", "-v", "error", "-y", "-nostdin"] + ins + maps + ["-c", "copy", "-f", {"mkv": "matroska", "webm": "webm"}.get(ext, "mp4"), str(out)]))
 src = pathlib.Path(plan["source"]); n = src.stat().st_size     # 整条
 print("SIZES %d" % n, flush=True)
 print("GOT %d x" % n, flush=True)
