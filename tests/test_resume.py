@@ -12,6 +12,18 @@ sys.path.insert(0, str(fakes.REPO))
 from taneko import ranges, stitch  # noqa: E402
 from taneko.stages import fetch  # noqa: E402
 
+# 正式切出 .mkv 之后、检查之前按 Ctrl+C
+STOP = """
+import subprocess
+real = subprocess.call
+def call(c, **kw):
+    rc = real(c, **kw)
+    if "-c" in c and str(c[-1]).endswith(".mkv"):
+        raise KeyboardInterrupt
+    return rc
+subprocess.call = call
+"""
+
 
 class Resume(unittest.TestCase):
     def setUp(self):
@@ -52,6 +64,17 @@ class Resume(unittest.TestCase):
         self.assertFalse((self.out.parent / "_parts").exists())
         self.assertEqual(sum(p == "v.mp4" for p, _, _ in self.w.server.log), 1, "画面已经下好，只再读一次索引")
         self.assertIn("已完成", self.go(0, "status"))
+
+    def test_force_stopped_while_cutting(self):
+        """都下完了，停在切出这一段的时候：再 --force 一次，接着切就行，不用从头下。"""
+        self.go(0, "run", "p")
+        site = self.w.dir / "py" / "sitecustomize.py"
+        site.write_text(STOP, "utf-8")
+        self.go(130, "fetch", "p", "--force")
+        site.unlink()
+        self.w.server.log.clear()
+        self.go(0, "fetch", "p", "--force")
+        self.assertLessEqual(len(self.w.server.log), 2, "只该再读一次索引，不该重下")
 
     def test_own_half_file_is_kept(self):
         self.out.write_bytes(b"mine")
