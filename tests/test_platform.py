@@ -68,6 +68,10 @@ class Platform(test_done.Base, unittest.TestCase):
         self.assertIn("是不是正开着", out)
         self.assertNotIn("Traceback", out)
         self.assertEqual(self.out.read_bytes(), old)
+        (self.w.dir / "py" / "sitecustomize.py").unlink()           # 关掉播放器，重跑
+        self.w.server.log.clear()
+        self.assertNotIn("_old", self.ok("fetch", "p", "--force"))
+        self.assertLess(len(self.w.server.log), 2, "已经下好了，只差换上去，不能从头再下")
 
     def test_format_id_that_windows_cannot_use_in_a_name(self):
         self.init("--section", "4-14")

@@ -284,7 +284,7 @@ class EndToEnd(unittest.TestCase):
             w.taneko("init", "p", "https://x.test/v", "--browser", "none", "--section", "40-60")
             self.assertEqual(w.taneko("fetch", "p", "--keep")[0], 0)
             d = w.projects / "p"
-            (d / "p.mkv").rename(d / "_parts" / "_out.mkv")      # 摆成“没通过检查”的样子
+            (d / "p.mkv").rename(d / "_parts" / "_bad.mkv")      # 摆成“没通过检查”的样子
             rec = json.loads((d / "_fetch.json").read_text("utf-8"))
             (d / "_fetch.json").write_text(json.dumps(dict(rec, finished=False)), "utf-8")
             v, a = w.server.count["v.mp4"], w.server.count["a.m4a"]

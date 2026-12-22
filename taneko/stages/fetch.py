@@ -303,8 +303,9 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
     ok, msg = stitch.verify(tmp, expected_s=w1 - min(k0, w0), need_audio=bool(auds), need_video=any(v for _, v in files), own=own)
     print("检查结果：" + msg)
     if not ok:
-        end = pk[-1][0] - off(vids[0])
-        die("结果没通过检查，已保留在 %s，不会覆盖。%s" % (tmp, "可以加 --sections 改用分段下载。" if end > w1 - stitch.tolerance(w1 - w0) else
+        end, bad = pk[-1][0] - off(vids[0]), j.parts / "_bad.mkv"
+        move(tmp, bad)      # 换个名字：重跑 --force 时靠它知道下好的文件是坏的，要重新下
+        die("结果没通过检查，已保留在 %s，不会覆盖。%s" % (bad, "可以加 --sections 改用分段下载。" if end > w1 - stitch.tolerance(w1 - w0) else
             "下到的画面在 %s 就结束了，视频可能只到这里：是的话，改 meta.json 里的 \"download\" 再重跑。" % sections.s2t(end)))
     if j.out.exists() and not j.a.force:
         sections.keep_old(j.out, j.out)
@@ -332,7 +333,7 @@ def _locked(j: _Job, a) -> None:
     elif j.want["range"] is None and j.out.exists() and not _whole_ok(j.out, r):    # 留着的话，yt-dlp 会说已经下过
         _set_aside(j, [j.out], "%s 没写完或打不开" % j.out.name)
     elif a.force and j.parts.exists() and (r.get("finished") is not False or
-                                           (j.parts / "_out.mkv").exists() and not (j.parts / "force").exists()):
+                                           (j.parts / "_bad.mkv").exists() and not (j.parts / "force").exists()):
         _set_aside(j, [j.parts], "重新下载")     # 上次 --keep 留下的，或没通过检查的；上次没下完的 --force 接着下
     elif r.get("finished") is False and any(j.parts.glob("force*")):
         a.force = True      # 上次的 --force 没下完：原来的成品还在，接着下
