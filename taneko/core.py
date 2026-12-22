@@ -2,6 +2,7 @@
 """taneko 最底层：路径、退出码、错误、阶段的约定、外部工具。只用标准库，不引用 taneko 的其他模块。"""
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import sys
@@ -44,6 +45,24 @@ def move(src: Path, dst: Path) -> None:
         os.replace(src, dst)
     except OSError as e:
         die("%s 换不了（是不是正开着？关掉它再重跑）：%s" % (dst.name, e))
+
+
+@contextlib.contextmanager
+def lock(d: Path):
+    """占住项目 d，另一个 taneko 就不能同时下它。锁跟着进程走：进程没了（包括被强行停掉、断电），系统自己会放开。"""
+    with open(d / "_lock", "ab") as f:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, PermissionError):
+            die("另一个 taneko 正在下这个项目（%s），等它下完再说" % d.name)
+        except OSError:     # 有的网络硬盘不支持锁：不拦着，照常下
+            pass
+        yield
 
 
 def span(text: str) -> tuple:

@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 from .. import hls, progress, ranges, sections, stitch
-from ..core import Stage, die, move, span, tool_cmd
+from ..core import Stage, die, lock, move, span, tool_cmd
 from ..project import load_meta, project_dir, video_path
 
 
@@ -50,8 +50,9 @@ def _record(d: Path) -> dict:
         return {}
 
 
-def _save(d: Path, want: dict, ok: bool) -> None:
-    (d / "_fetch.json").write_text(json.dumps({"want": want, "finished": ok}), "utf-8")
+def _save(d: Path, want: dict, ok: bool, mode: str = "w") -> None:
+    with open(d / "_fetch.json", mode, encoding="utf-8") as f:
+        f.write(json.dumps({"want": want, "finished": ok}))
 
 
 def _whole_ok(v: Path, r: dict) -> bool:
@@ -71,7 +72,7 @@ def done(d: Path, meta: dict) -> bool:
     ok = _whole_ok(v, r) if exp is None else stitch.duration_ok(stitch.video_duration(v), exp)
     if ok and not r:        # 旧版本下好的：从现在起记住是哪一段，以后改了才看得出来
         with contextlib.suppress(OSError):
-            _save(d, _want(meta), True)
+            _save(d, _want(meta), True, "x")      # x：别的 taneko 刚写了记录就不动它
     return ok
 
 
@@ -287,6 +288,11 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
 def cmd_fetch(a) -> None:
     _need_tools()
     j = _Job(a)
+    with lock(j.d):
+        _locked(j, a)
+
+
+def _locked(j: _Job, a) -> None:
     r, rec = _record(j.d), j.d / "_fetch.json"
     again = a.force and j.want["range"] is None and j.out.exists()
     if again or (r and r.get("want") != j.want):    # 旧的都不能接着用（yt-dlp 只按文件名续传，会把两个视频接在一起）
