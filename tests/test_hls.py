@@ -82,6 +82,26 @@ class Hls(unittest.TestCase):
         rc, out, _ = self.fetch("10-20")
         self.assertEqual(rc, 0, out)
 
+    def test_playlist_moved_to_another_address(self):
+        """播放列表的地址转到别处时，分片的相对地址从转到的地址算。"""
+        class Moved:
+            url = "https://cdn.test/v/h.m3u8"
+
+            def __call__(self, u):
+                self.asked = getattr(self, "asked", []) + [u]
+                return b"#EXTM3U\n#EXTINF:2,\n0.ts\n#EXTINF:2,\n1.ts\n#EXT-X-ENDLIST\n" if len(self.asked) == 1 else b"G"
+        f = Moved()
+        hls.download(f, "https://x.test/h.m3u8", self.w.dir / "m.ts", 0, 4, log=lambda *_: None, out=io.StringIO())
+        self.assertEqual(f.asked[1:], ["https://cdn.test/v/0.ts", "https://cdn.test/v/1.ts"])
+
+    def test_chinese_and_query_in_addresses(self):
+        text = self.encode("h")
+        for f in list(self.w.files.glob("h_*.ts")):         # 假服务器不还原 %XX，所以文件名直接用转写后的
+            f.rename(self.w.files / ("%E7%89%87%20" + f.name))
+        self.write(re.sub(r"(h_\d+\.ts)", r"片 \1?sig=a%2Fb&x=1", text))
+        rc, out, _ = self.fetch("10-20")
+        self.assertEqual(rc, 0, out)
+
 
 if __name__ == "__main__":
     unittest.main()

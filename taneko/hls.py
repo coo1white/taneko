@@ -20,8 +20,10 @@ from .ranges import NoIndex, Refused, _retry
 def opener(headers=None, timeout=60):
     """返回 fetch(url) -> bytes；403 变成 Refused（等一等再试，见 ranges.REFUSED_WAITS）。"""
     def fetch(url):
+        url = urllib.parse.quote(url, safe="%/:=&?~#+!$,;'@()*[]")      # 地址里可能有中文、空格
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=dict(headers or {})), timeout=timeout) as r:
+                fetch.url = r.url       # 可能被转到了别的地址：播放列表里的相对地址要从转到的地址算
                 return r.read()
         except http.client.HTTPException as e:      # 传到一半断开；它不是 OSError，换成 OSError 才会重试
             raise OSError("连接断开（%r）" % e) from e
@@ -80,7 +82,8 @@ def download(fetch, url: str, dst: Path, a: float, b: float, log=print, retries:
         have = None
     if dst.exists() and have:
         return have["t0"]
-    init, segs = playlist(_retry(lambda *_: fetch(url), 0, 0, retries).decode("utf-8", "replace"), url)
+    text = _retry(lambda *_: fetch(url), 0, 0, retries).decode("utf-8", "replace")
+    init, segs = playlist(text, getattr(fetch, "url", url))
     idx = pick(segs, a, b)
     if not idx:
         raise NoIndex("播放列表里没有 %.0f～%.0f 秒" % (a, b))
