@@ -1,5 +1,6 @@
 """“做完了吗”的复查：没检查过的、重下时停在半路的，都不能算做完；--force 真的重新下。"""
 import json
+import shutil
 import subprocess
 import unittest
 
@@ -42,6 +43,35 @@ class Again(test_done.Base, unittest.TestCase):
         self.assertEqual(self.state(), "done")
         self.edit(section={"download": "24-34"})
         self.assertEqual(self.state(), "next")
+
+    def first_seconds(self, name):
+        """换封装时按了 Ctrl+C：旁边是下好的原文件，成品只有前 5 秒，但能正常打开。"""
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(self.w.source), "-t", "5", "-c", "copy", str(self.d / name)], check=True)
+
+    def test_old_project_stopped_while_changing_container(self):
+        """旧版本换封装换到一半：升级后不能把半个视频说成已完成。自己另存的同样长的 p.mp4 不影响。"""
+        self.init()
+        self.ok("run", "p")
+        (self.d / "_fetch.json").unlink()
+        shutil.copy(self.w.source, self.d / "p.mp4")
+        self.assertEqual(self.state(), "done")
+        (self.d / "_fetch.json").unlink()
+        self.out.unlink()
+        self.first_seconds("p.mkv")
+        self.assertEqual(self.state(), "next")
+
+    def test_sound_only_stopped_while_changing_container(self):
+        """只要声音时也一样：以前把前面一小截当成下好的，还把下好的原文件删了。"""
+        self.init()
+        self.w.source = self.w.make("a.m4a", 20, audio=True)
+        self.w.extra = {"rc": 1}
+        self.assertEqual(self.w.taneko("run", "p")[0], 1)
+        shutil.copy(self.w.source, self.d / "p.taneko-140.m4a")
+        self.first_seconds("p.taneko-140.mkv")
+        self.w.extra = {"nothing": True}        # yt-dlp 看到 mkv 就说已经下过了
+        self.assertEqual(self.w.taneko("run", "p")[0], 1)
+        self.assertFalse(self.out.exists())
+        self.assertTrue((self.d / "p.taneko-140.m4a").exists())
 
 
 if __name__ == "__main__":

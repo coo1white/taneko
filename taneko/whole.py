@@ -8,13 +8,17 @@ from . import progress, stitch
 from .core import die, move
 
 MANY = "这个网址里不止一个视频（例如播放列表、合集）。打开要下的那个视频，把它自己的网址写进 meta.json 的 source_url，再重跑。"
+SOURCES = (".mp4", ".webm", ".flv", ".mov", ".ts", ".3gp", ".m4a", ".mp3", ".ogg", ".opus", ".aac", ".flac", ".wav")
 
 
 def ok(v: Path, r: dict) -> bool:
-    """整条不比时长，只看：能读出时长（被强行停掉的半个 mkv 读不出）；上次没下完时，旁边没有 yt-dlp 换封装用的原文件
-    （换到一半按 Ctrl+C，ffmpeg 会把半个 mkv 收尾写好，光看它看不出来）。"""
-    left = r.get("finished") is False and any(v.with_suffix(e).exists() for e in (".mp4", ".webm", ".flv", ".mov", ".ts"))
-    return bool(stitch.video_duration(v)) and not left
+    """整条不比时长，只看：能读出时长（被强行停掉的半个 mkv 读不出）；没记着已下完时，旁边没有 yt-dlp 换封装用的原文件
+    （换到一半按 Ctrl+C，ffmpeg 会把半个 mkv 收尾写好，光看它看不出来）。成品旁边的也可能是用户自己另存的，所以要比它长才算。"""
+    dur = stitch.video_duration(v)
+    if not dur or r.get("finished"):
+        return bool(dur)
+    least = 0 if ".taneko-" in v.name else dur + 1
+    return not any(stitch.video_duration(v.with_suffix(e)) > least for e in SOURCES if v.with_suffix(e).exists())
 
 
 def _download(j) -> None:
@@ -25,7 +29,7 @@ def _download(j) -> None:
     mine = glob.escape(j.name) + ".taneko-*"
     tag = "" if any(j.d.glob(glob.escape(j.name) + ".f*.*")) else ".taneko-%(format_id)s"
     for f in j.d.glob(mine + ".mkv"):       # 换封装或合并到一半的，不能当成下好的
-        if ".temp." in f.name or not ok(f, {"finished": False}):
+        if ".temp." in f.name or not ok(f, {}):
             f.unlink()
     had = set(j.d.glob(mine + ".mkv"))      # 上次下完了，还没改名就被停掉
     p = subprocess.Popen(j.ytdlp + ["--progress", "--newline"] + j.cookies + j.conn + [
