@@ -91,6 +91,9 @@ class Download(unittest.TestCase):
             def update(self, done, got):
                 outer.bars.append((done, got))
 
+            def note(self, msg):
+                outer.bars.append(msg)
+
             def close(self):
                 outer.bars.append("关")
         for p in (mock.patch.object(hls, "Bar", Bar), mock.patch("time.sleep")):

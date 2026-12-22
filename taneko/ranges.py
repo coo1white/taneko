@@ -18,8 +18,7 @@ from pathlib import Path
 CHUNK = 10 * 1024 * 1024
 HEAD = 1024 * 1024
 REFUSED_WAITS = (2, 5, 10, 20)   # YouTube 新给的地址常常先回 403，等几秒就能读（2026-11-16 在 Windows 上实测）
-WHY = {404: "：地址失效了，或者文件被删了", 410: "：地址失效了，或者文件被删了", 416: "：要的位置超出了文件",
-       429: "：请求太多，被限速了，过一会儿再试", 503: "：服务器忙，过一会儿再试"}
+WHY = {404: "：地址失效了，或者文件被删了", 410: "：地址失效了，或者文件被删了", 416: "：要的位置超出了文件", 429: "：请求太多，被限速了，过一会儿再试", 503: "：服务器忙，过一会儿再试"}
 
 
 class NoIndex(Exception):
@@ -253,12 +252,12 @@ def download(get, dst: Path, init: int, lo: int, hi: int, size: int, log=print, 
             time.sleep(1)   # 断之前收到了一些，就不算失败：歇一下，从断的地方接着要
     with open(part, "ab") as f:
         while got[0] < total:
-            _retry(once, 0, 0, retries)
+            _retry(once, 0, 0, retries, log)
     part.replace(dst)
     state.unlink(missing_ok=True)
 
 
-def _retry(get, a, b, retries):
+def _retry(get, a, b, retries, log=print):
     """网络错误重试 retries 次；403 按 REFUSED_WAITS 等一等再试，还被拒就抛 Refused。"""
     n, waits = 0, list(REFUSED_WAITS)
     while True:
@@ -267,9 +266,11 @@ def _retry(get, a, b, retries):
         except Refused:
             if not waits:
                 raise
+            log("  网站暂时不让下（403），%d 秒后再试" % waits[0])
             time.sleep(waits.pop(0))
-        except OSError:
+        except OSError as e:
             n += 1
             if n >= retries:
                 raise
+            log("  没收到数据（%s），%d 秒后再试" % (e, 3 * n))
             time.sleep(3 * n)

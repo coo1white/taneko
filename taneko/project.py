@@ -1,6 +1,4 @@
 """项目：projects/<名字>/ 文件夹和里面的 meta.json。"""
-from __future__ import annotations
-
 import glob
 import json
 import re
@@ -29,7 +27,7 @@ def project_dir(ref: str) -> Path:
         die("%s 里没有 meta.json，不是项目文件夹" % d)
     hits = dirs(glob.escape(ref))
     if not hits:
-        die("在 %s 下找不到项目 %s（找了 %d 层；也可以直接给项目文件夹的路径）" % (PROJECTS, ref, DEPTH))
+        die("在 %s 下找不到项目 %s（找了 %d 层；运行 status 看有哪些，也可以直接给项目文件夹的路径）" % (PROJECTS, ref, DEPTH))
     if len(hits) > 1:
         die("有 %d 个项目都叫 %s，请改给路径：%s" % (len(hits), ref, "、".join(map(str, hits))))
     return hits[0]
@@ -40,17 +38,17 @@ def create(name: str, url: str, section=None, browser=None) -> Path:
     parts = name.replace("\\", "/").strip("/").split("/")
     if len(parts) > DEPTH or any(not p or p in (".", "..") or p.startswith(("_", ".")) for p in parts):
         die("项目名 %s 不行：最多 %d 层，每层不能为空，也不能以 _ 或 . 开头" % (name, DEPTH))
-    if any(re.search(r'[<>:"|?*\x00-\x1f]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)', p, re.I) for p in parts):
-        die("项目名 %s 不行，它也是文件名：不能有 < > : \" | ? *，不能以点或空格结尾，也不能叫 con、nul 之类" % name)
-    url = url.strip().strip("\"'“”‘’")   # 复制网址时常带上引号
+    if any(re.search(r'[<>:"|?*\x00-\x1f]|[. ]$|^-|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)', p, re.I) or len(p.encode()) > (240 if section else 165) for p in parts):     # 文件名最多 255 字节，下载中还要加后缀
+        die("项目名 %s 不行，它也是文件名：不能有 < > : \" | ? *，不能以 - 开头、以点或空格结尾，不能叫 con、nul 之类，最长约 %d 个汉字" % (name, 80 if section else 55))
+    url = re.sub(r"\\(?=[?=&])", "", url.strip().strip("\"'“”‘’"))   # 复制网址时常带上引号；有的终端会在 ? = & 前加反斜杠
     if not url.startswith(("http://", "https://")):
         die("%s 不像视频地址，要以 https:// 开头" % url)
     if section:
         span(section)
-    same = dirs(glob.escape(parts[-1]))
+    d = PROJECTS.joinpath(*parts)
+    same = dirs(glob.escape(parts[-1])) or [d] * (d / "meta.json").exists()       # 后一半：macOS 上 [a] 和 [A] 是同一个文件夹
     if same:
         die("已经有叫 %s 的项目：%s。换个名字，或者直接 run 它；网址或时间写错了，改里面的 meta.json" % (parts[-1], same[0]))
-    d = PROJECTS.joinpath(*parts)
     meta = {"source_url": url, "section": {"name": parts[-1]}}
     if section:
         meta["section"]["download"] = section

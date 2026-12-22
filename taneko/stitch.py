@@ -133,8 +133,7 @@ def _split(src, dst, kind, workdir, since):
     t = "%.3f" % (since - 0.003)
     drop = ["-ss", t, "-output_ts_offset", t] if kind == "a" and since > 1 else []
     r = subprocess.run([_ff("ffmpeg"), "-nostdin", "-v", "error", "-y", "-copyts", "-i", str(src), "-map", "0:%s:0" % kind,
-                        "-c", "copy"] + drop + [str(dst)],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(workdir))
+                        "-c", "copy"] + drop + [str(dst)], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(workdir))
     if r.returncode != 0:
         raise RuntimeError("抽取%s失败：%s" % ("视频" if kind == "v" else "音频", r.stderr[-300:]))
 

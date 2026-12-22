@@ -43,10 +43,8 @@ class Bar:
             return
         self.shown, self.tenth = now, step
         rate = (done - self.done0) / (now - self.t0) if now > self.t0 else 0
-        amount = ("%s / %s MiB" % (_mib(done), _mib(self.total)) if self.unit is None
-                  else "%d / %d %s" % (done, self.total, self.unit))
-        text = "下载中  %s MiB" % _mib(done) if step < 0 else "下载中  [%s]  %3d%%  %s" % (
-            "█" * step + "░" * (10 - step), pct, amount)
+        amount = ("%s / %s MiB" % (_mib(done), _mib(self.total)) if self.unit is None else "%d / %d %s" % (done, self.total, self.unit))
+        text = "下载中  %s MiB" % _mib(done) if step < 0 else "下载中  [%s]  %3d%%  %s" % ("█" * step + "░" * (10 - step), pct, amount)
         if self.speed:
             text += "  %s MiB/s" % ("%.1f" % (self.speed / 2**20))
         if rate > 0 and done < self.total:

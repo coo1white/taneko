@@ -16,13 +16,15 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 from .. import hls, progress, ranges, sections, stitch, whole
-from ..core import Fail, Stage, count, die, lock, move, span, tool_cmd
+from ..core import Fail, Stage, count, die, lock, move, share_proxy, span, tool_cmd
 from ..project import load_meta, project_dir, video_path
 
 
@@ -133,10 +135,9 @@ class _Job:
 
     def piece(self, path: Path, ta: float, tb: float) -> tuple:
         """截一片，返回 (退出码, 缺了什么)。有一小段没下到，或断在半路时，ffmpeg 照样说成功，只在提示里说一声。"""
-        cmd = self.ytdlp + self.cookies + self.conn + [
-            "-f", self.fmt, "--download-sections", "*%.3f-%.3f" % (ta, tb),
-            # HLS 的时间常从 1.4 秒之类开始，让 ffmpeg 改成从 0 算；别的格式不能加，音画会差一点点
-            "--downloader-args", "ffmpeg_i:-loglevel warning -copyts" + " -start_at_zero" * bool(self.hls), "--merge-output-format", "mkv",
+        cmd = self.ytdlp + self.cookies + self.conn + ["-f", self.fmt, "--download-sections", "*%.3f-%.3f" % (ta, tb),
+            # 60 秒（按微秒写）没数据就断开，不然会永远等下去。HLS 的时间常从 1.4 秒之类开始，让 ffmpeg 改成从 0 算；别的格式不能加，音画会差一点点
+            "--downloader-args", "ffmpeg_i:-loglevel warning -rw_timeout 60000000 -copyts" + " -start_at_zero" * bool(self.hls), "--merge-output-format", "mkv",
             "-P", ".", "-o", path.name, self.url]     # 名字写死：单个文件时 yt-dlp 不会改成 mkv
         r = subprocess.run(cmd, cwd=self.parts, stderr=subprocess.PIPE)     # 不把路径给 yt-dlp：它会把里面的 $ 和 ~ 换掉
         err = r.stderr.decode("utf-8", "replace")
@@ -172,7 +173,7 @@ def _formats(j: _Job) -> list:
         # 分段下载也靠 yt-dlp 取信息，改用它也会失败：直接停下，把原因说清楚
         die("yt-dlp 取不到这个视频的信息：%s\n网站要求登录时（例如 YouTube 说要确认不是机器人），在浏览器里登录这个网站，"
             "再在 meta.json 的 \"fetch\" 里写 \"browser\": \"firefox\"（或你用的浏览器），然后重跑。"
-            "\n没有浏览器的服务器：从浏览器导出 cookies.txt，在 \"fetch\" 里写 \"cookies\": \"文件路径\"。" % why)
+            "\n没有浏览器的服务器：从浏览器导出 cookies.txt，在 \"fetch\" 里写 \"cookies\": \"文件路径\"。\n都不是：yt-dlp 可能旧了，运行 doctor 看看。" % why)
     info = json.loads((r.stdout.strip() or die(whole.MANY)).splitlines()[-1])
     (w0, w1), dur = j.want["range"], info.get("duration")       # 直播的时长还在变，不能信；没报时长就照旧下
     if not j.a.sections and dur and info.get("live_status") not in ("is_live", "post_live") and (w0 >= dur or w1 > dur + stitch.slack(w1 - w0)):
@@ -275,8 +276,7 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
         a0, acut = stitch.audio_packets(auds[0])[0][0] - off(auds[0]), j.parts / "_a.mka"
         a1 = max(k0, a0)    # 音频从关键帧开始；音频没下到那么早时，从有的地方开始
         # 在输出端截：WebM 的索引指向原文件的字节位置，在输入端跳转会读不到任何音频
-        if subprocess.call(ff + ["-i", str(auds[0]), "-ss", "%.3f" % (a1 - a0), "-map", "0:a:0",
-                                 "-c", "copy", str(acut)]) != 0:
+        if subprocess.call(ff + ["-i", str(auds[0]), "-ss", "%.3f" % (a1 - a0), "-map", "0:a:0", "-c", "copy", str(acut)]) != 0:
             die("截取音频失败。下好的文件在 %s，不会丢。" % j.parts)
         cmd += ["-itsoffset", "%.3f" % (a1 - zero), "-i", str(acut), "-map", "0:v", "-map", "1:a"]
     else:
@@ -311,7 +311,12 @@ def cmd_fetch(a) -> None:
     _need_tools()
     tool_cmd("yt-dlp", "yt_dlp") or die("找不到 yt-dlp。运行 doctor 看怎么装")
     j = _Job(a)
-    with lock(j.d):
+    for n in {"SIGTERM", "SIGHUP"} & set(dir(signal)):      # 被 kill、关掉终端窗口：像按 Ctrl+C 一样收尾，下面的副本才会删掉。nohup 屏蔽了的不动
+        if signal.getsignal(signal.Signals[n]) == signal.SIG_DFL:
+            signal.signal(signal.Signals[n], signal.default_int_handler)
+    with lock(j.d), tempfile.TemporaryDirectory(prefix="taneko-") as tmp:
+        if j.cookies[:1] == ["--cookies"]:      # yt-dlp 退出时会清空这个文件再重写，正好被停下的话登录信息就没了：只给它一份副本，用完就删
+            j.cookies[1] = shutil.copy(j.cookies[1], tmp)
         _locked(j, a)
 
 
@@ -348,6 +353,7 @@ def _locked(j: _Job, a) -> None:
 def _fetch(j: _Job, a) -> None:
     if not j.sec.get("download"):
         return whole.fetch(j)
+    share_proxy()
     w0, w1 = span(j.sec["download"])
     if not a.sections and not (j.parts / "seed.mkv").exists():
         if j.out.exists() and not a.force and stitch.duration_ok(stitch.video_duration(j.out) or 0.0, w1 - w0):

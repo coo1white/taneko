@@ -110,16 +110,19 @@ sys.exit(rc)
 class Server:
     """本机文件服务器。fault(path, n)：第 n 次请求这个路径时怎么出错；返回 None（正常）、"403" / "500" 之类的状态码、
     "norange"（不理会 Range，用 200 给整个文件）、"cut:N"（只给 N 字节就断开）、"hang:N"（先停 N 秒）。
-    log 是 [(路径, Range 头, 状态码)]。"""
+    log 是 [(路径, Range 头, 状态码)]。也能当 http 代理用：不管要哪个网站的文件，都从这里给，要过的地址记在 proxied 里。"""
 
     def __init__(self, folder: Path):
-        self.folder, self.fault, self.log, self.count = folder, None, [], {}
+        self.folder, self.fault, self.log, self.count, self.proxied = folder, None, [], {}, []
         outer, lock = self, threading.Lock()
 
         class H(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
             def do_GET(self):
+                if self.path.startswith("http:"):
+                    outer.proxied.append(self.path)
+                    self.path = "/" + self.path.split("/", 3)[3]
                 path = self.path.split("?")[0].lstrip("/")
                 with lock:
                     outer.count[path] = n = outer.count.get(path, 0) + 1

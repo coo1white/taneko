@@ -1,7 +1,5 @@
 """按播放列表下载一段（HLS，例如 X）：m3u8 播放列表记着每一片的时长，就是现成的索引。
 只下覆盖这一段的分片，一片一个文件；断了重跑时跳过已下完的分片。下完按顺序拼成一个文件。"""
-from __future__ import annotations
-
 import contextlib
 import json
 import math
@@ -130,7 +128,7 @@ def download(fetch, url: str, dst: Path, a: float, b: float, log=print, retries:
     with contextlib.closing(Bar(len(jobs), "片", out)) as bar:
         for k, (name, u) in enumerate(jobs, 1):
             if not (folder / name).exists():
-                data = _retry(lambda *_, u=u: fetch(u), 0, 0, retries)
+                data = _retry(lambda *_, u=u: fetch(u), 0, 0, retries, bar.note)
                 if not init and data[:1] != b"G":      # 每个 TS 包都以 G 开头；裸 AAC 之类没有时间戳，拼起来对不上时间
                     raise NoIndex("分片不是 TS，也没有文件头")
                 _put(folder / name, data)
