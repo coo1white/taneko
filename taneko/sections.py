@@ -48,8 +48,9 @@ def _plan(j, w0: float, w1: float, seed: Path):
             ok, msg = stitch.verify(j.out, expected_s=expected)
             print("%s 已经存在且完整：%s" % (j.out.name, msg))
             return None, False
-        shutil.move(str(j.out), str(seed))
-        print("发现半截文件 %s（%.1f 分钟），作为种子接着用" % (j.out.name, dur / 60))
+        if not j.a.force:       # --force 不用旧文件：原来的先留着，新的检查通过了才换掉
+            shutil.move(str(j.out), str(seed))
+            print("发现半截文件 %s（%.1f 分钟），作为种子接着用" % (j.out.name, dur / 60))
     seed_dur = 0.0
     if seed.exists() and not j.a.no_seed:
         pk = stitch.video_packets(seed)
@@ -152,9 +153,12 @@ def fetch(j, w0: float, w1: float) -> None:
     plan, use_seed = _plan(j, w0, w1, seed)
     if plan is None:
         return None if a.keep else shutil.rmtree(j.parts, ignore_errors=True)    # 留着 _parts 会被当成没做完
-    pending = []
+    mark, pending = j.parts / "force", []       # 有这个记号：上次的 --force 还没下完，接着下，不从头来
+    fresh = a.force and not mark.exists()
+    if fresh:
+        mark.touch()
     for p in plan:
-        if not (p["file"].exists() and _verify_piece(p["file"], p["a"], p["b"], p["last"])[0]):
+        if fresh or not (p["file"].exists() and _verify_piece(p["file"], p["a"], p["b"], p["last"])[0]):
             p["file"].unlink(missing_ok=True)
             pending.append(p)
     print("共 %d 片，已完成 %d 片，还要下 %d 片" % (len(plan), len(plan) - len(pending), len(pending)))
@@ -164,4 +168,5 @@ def fetch(j, w0: float, w1: float) -> None:
             plan[0]["a"] = k        # 第一片从关键帧开始下：音频也从这里开始，开头不会没声音
     if pending:
         _download(j, plan, pending)
+    mark.unlink(missing_ok=True)
     _finish(j, plan, seed, use_seed, w1 - w0)

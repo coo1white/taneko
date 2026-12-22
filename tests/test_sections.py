@@ -135,6 +135,28 @@ class Again(Case, unittest.TestCase):
         self.fetch("--chunk", "30", "--jobs", "2")
         self.assertEqual(len(self.w.calls()) - n, 1)      # 只补缺的那一片
 
+    def test_force_downloads_again(self):
+        self.world("10-60")
+        self.fetch("--keep")
+        old, n = self.out.read_bytes(), len(self.w.calls())
+        self.w.extra = {"rc": 1}
+        self.fetch("--force", "--retries", "1", rc=1)
+        self.assertEqual(self.out.read_bytes(), old, "没下成时，原来的成品还在原处")
+        self.w.extra = {}
+        self.assertNotIn("种子", self.fetch("--force"))
+        self.assertEqual(float(self.w.calls()[-1][self.w.calls()[-1].index("--download-sections") + 1].split("-")[1]), 60)
+        self.assertGreater(len(self.w.calls()) - n, 2)
+        self.assertGreater(self.length(), 49)
+
+    def test_interrupted_force_resumes(self):
+        self.world("10-70")
+        self.fetch("--chunk", "30")
+        self.w.extra = {"fail_from": [40]}
+        self.fetch("--force", "--chunk", "30", "--retries", "1", rc=1)
+        self.w.extra, n = {}, len(self.w.calls())
+        self.fetch("--force", "--chunk", "30")
+        self.assertEqual(len(self.w.calls()) - n, 1)      # 重跑同一条命令：只补缺的那一片
+
     def test_already_complete_leaves_no_parts(self):
         self.world("10-40")
         self.fetch()
