@@ -36,6 +36,15 @@ def video_packets(path):
     return pk
 
 
+def _decode_time(path, t: float) -> float:
+    """显示时间是 t 的那一帧的解码时间。有 B 帧的视频里它早一点，而 ffmpeg 拼接时按解码时间收尾。"""
+    r = subprocess.run([_ff("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,dts_time",
+                        "-of", "csv=p=0", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    pk = [x.strip().split(",") for x in r.stdout.splitlines() if "N/A" not in x and x.strip()]
+    near = min(pk, key=lambda x: abs(float(x[0]) - t), default=(t, t))
+    return float(near[1]) - 0.001 if abs(float(near[0]) - t) < 0.002 else t
+
+
 def container_start(path) -> float:
     r = subprocess.run([_ff("ffprobe"), "-v", "error", "-show_entries", "format=start_time", "-of",
                         "default=nw=1:nk=1", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -209,7 +218,8 @@ def assemble(out, chunks, seed=None, workdir=None, log=print):
                 _split(it["src"], part, kind, workdir)
                 f.write("file '%s'\ninpoint %.6f\n" % (str(part.resolve()).replace("\\", "/").replace("'", r"'\''"), it["in"]))
                 if kind in it:
-                    f.write("outpoint %.6f\nduration %.6f\n" % (it[kind], it["dur"]))
+                    end = _decode_time(part, it["v"]) if kind == "v" else it["a"]
+                    f.write("outpoint %.6f\nduration %.6f\n" % (end, it["dur"]))
         lists += ["-f", "concat", "-safe", "0", "-i", str(lst)]
     maps = ["-map", "0:v"] + (["-map", "1:a"] if audio else [])
     r = subprocess.run([_ff("ffmpeg"), "-nostdin", "-v", "error", "-y"] + lists + maps + ["-c", "copy", "-copyts", str(out)],

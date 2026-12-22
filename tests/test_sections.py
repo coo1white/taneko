@@ -136,6 +136,18 @@ class Stop(Case, unittest.TestCase):
         self.assertIn("共 3 片，已完成 1 片", self.fetch("--chunk", "30"))
 
 
+class Joint(unittest.TestCase):
+    def test_no_frame_is_shown_twice(self):
+        """有 B 帧的视频（多数 H.264 都有）：每个接缝处不能重复几帧、又跳回去。"""
+        with tempfile.TemporaryDirectory() as t:
+            ps = [Path(t) / ("p%d.mkv" % i) for i in range(3)]
+            for i, p in enumerate(ps):
+                subprocess.run(FF + ["-ss", str(5 + 10 * i), "-t", "10", "-copyts", "-i", str(SRC), "-c", "copy", str(p)], check=True)
+            ts = [x for x, _ in stitch.video_packets(stitch.assemble(Path(t) / "o.mkv", ps, workdir=t, log=lambda m: None))]
+            self.assertEqual(len(ts), len(set(ts)))
+            self.assertLess(max(b - a for a, b in zip(ts, ts[1:]) if b < ts[-1] - 1), 0.11)
+
+
 class Again(Case, unittest.TestCase):
     def test_one_bad_piece_keeps_the_others(self):
         self.world("10-100")
