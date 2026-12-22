@@ -27,14 +27,15 @@ def _find(pattern: str) -> list:
 
 
 def project_dir(ref: str) -> Path:
-    """ref 是路径（含 / 或 \\，或 .）就直接用；否则按名字在 projects/ 下找。"""
+    """ref 是路径（含 / 或 \\，或 .）就直接用，没有再到 projects/ 下找；否则按名字在 projects/ 下找。"""
     if not ref.strip():
         die("项目名是空的。taneko status 会列出所有项目")
     if ref in (".", "..") or "/" in ref or "\\" in ref:
         d = Path(ref).resolve()
-        if not (d / "meta.json").exists():
-            die("%s 里没有 meta.json，不是项目文件夹" % d)
-        return d
+        for hit in (d, (PROJECTS / ref.replace("\\", "/")).resolve()):    # 后一个：init 时写的带分组的名字
+            if (hit / "meta.json").exists():
+                return hit
+        die("%s 里没有 meta.json，不是项目文件夹" % d)
     hits = _find(glob.escape(ref))
     if not hits:
         die("在 %s 下找不到项目 %s（找了 %d 层；也可以直接给项目文件夹的路径）" % (PROJECTS, ref, DEPTH))
