@@ -7,6 +7,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -209,6 +210,7 @@ class BadIndex(Case, unittest.TestCase):
                 ("时间大得离谱", "webm", webm(((0, 5000), (b"\xff" * 200, 6000)))),
                 ("时间单位是 0", "webm", webm(scale=b"\0")),
                 ("位置超出文件", "webm", webm(((0, 5000), (5, 900_000)))),
+                ("时间往回走", "webm", webm(((0, 5000), (9, 6000), (5, 7000), (12, 8000)))),
                 ("不是视频", "mp4", b"<html>" * 9), ("不是视频", "webm", b"<html>" * 9), ("空文件", "webm", b"\0" * 5)):
             with self.subTest("%s %s" % (ext, name)), self.assertRaises(ranges.NoIndex):
                 self.index(ext, data)
@@ -264,6 +266,16 @@ class EndToEnd(unittest.TestCase):
             rc, out = w.taneko("run", "p")
             self.assertEqual(rc, 0, out)
             self.assertNotIn("改用分段下载", out)
+
+    def test_address_with_spaces_or_chinese(self):
+        with fakes.World() as w:
+            w.make("v.mp4", 60).rename(w.files / "%E8%A7%86%E9%A2%91%20a%2Fb.mp4")      # 服务器按没解码的名字找文件
+            w.info = w.fmt("v.mp4", url=w.server.url + "视频 a%2Fb.mp4")
+            w.taneko("init", "p", "https://x.test/v", "--browser", "none", "--section", "40-60")
+            rc, out = w.taneko("run", "p")
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn("改用分段下载", out)
+
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ import json
 import struct
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -28,13 +29,18 @@ class Refused(OSError):
     """服务器拒绝了这个地址（HTTP 403），等过 REFUSED_WAITS 还是被拒。换一个新地址再试。"""
 
 
+def ascii_url(url: str) -> str:
+    """地址里可能有中文、空格，不转一下 Python 发不出去；已经转过的（%XX）不动。"""
+    return urllib.parse.quote(url, safe="%/:=&?~#+!$,;'@()*[]")
+
+
 def getter(url: str, headers=None, timeout=60):
     """返回 get(a, b, sink=None)：读字节 a..b（含两端）。给了 sink 就边收边交给它（每次 64 KiB），否则返回全部字节。
     读过一次后，get.total 是服务器报的文件总大小（没报则为 None）。"""
     def get(a, b, sink=None):
         h, data, n, want = dict(headers or {}, Range="bytes=%d-%d" % (a, b)), [], 0, b - a + 1
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout) as r:
+            with urllib.request.urlopen(urllib.request.Request(ascii_url(url), headers=h), timeout=timeout) as r:
                 # 先核对再收：有的服务器或代理给整个文件、别的位置，或者一个登录网页（HTTP 200）
                 span, _, total = (r.headers.get("Content-Range") or "").rpartition("/")
                 if r.status != 206 or span.split("-")[0].strip("bytes =") != str(a):

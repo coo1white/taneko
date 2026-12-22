@@ -14,15 +14,14 @@ import urllib.request
 from pathlib import Path
 
 from .progress import Bar
-from .ranges import NoIndex, Refused, _retry
+from .ranges import NoIndex, Refused, _retry, ascii_url
 
 
 def opener(headers=None, timeout=60):
     """返回 fetch(url) -> bytes；403 变成 Refused（等一等再试，见 ranges.REFUSED_WAITS）。"""
     def fetch(url):
-        url = urllib.parse.quote(url, safe="%/:=&?~#+!$,;'@()*[]")      # 地址里可能有中文、空格
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=dict(headers or {})), timeout=timeout) as r:
+            with urllib.request.urlopen(urllib.request.Request(ascii_url(url), headers=dict(headers or {})), timeout=timeout) as r:
                 fetch.url = r.url       # 可能被转到了别的地址：播放列表里的相对地址要从转到的地址算
                 return r.read()
         except http.client.HTTPException as e:      # 传到一半断开；它不是 OSError，换成 OSError 才会重试
