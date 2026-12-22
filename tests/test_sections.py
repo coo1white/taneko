@@ -193,6 +193,24 @@ class Again(Case, unittest.TestCase):
         self.fetch("--chunk", "30", "--force")
         self.assertGreater(self.length(), 59)
 
+    def test_changed_range_does_not_reuse_wrong_pieces(self):
+        self.world("10-60")
+        self.fetch("--keep")
+        for text, secs in (("10-20", 10), ("20-60", 40)):
+            self.out.unlink()
+            self.section(text)
+            self.fetch("--keep")
+            self.assertAlmostEqual(self.length(), secs, delta=3.5, msg=text)
+
+    def test_leftovers_of_another_plan_are_cleaned(self):
+        self.world("10-70")
+        self.w.extra = {"fail_from": [55]}
+        self.fetch("--chunk", "15", "--retries", "1", rc=1)
+        self.w.extra = {}
+        rc, out = self.w.taneko("run", "p")
+        self.assertEqual(rc, 0, out)
+        self.assertFalse(self.parts.exists())
+
 
 class Half(Case, unittest.TestCase):
     """旧的半截文件。"""

@@ -67,7 +67,8 @@ def _plan(j, w0: float, w1: float, seed: Path):
     plan, b = [], start
     while b < w1:
         e = b + j.a.chunk if w1 - b > j.a.chunk + 3 else w1     # 最后剩不到 3 秒就并进这一片
-        plan.append({"i": len(plan), "a": b, "b": e, "file": j.parts / ("p%d.mkv" % len(plan)), "last": e == w1})
+        plan.append({"i": len(plan), "a": b, "b": e, "last": e == w1,
+                     "file": j.parts / ("p%d_%g-%g.mkv" % (len(plan), b, e))})   # 名字带起止秒数：换了范围或 --chunk，不会用错旧片
         b = e
     if not plan:
         die("旧的半截文件比要下的范围还长，接不上。%s" % NO_SEED)
@@ -140,12 +141,7 @@ def _finish(j, plan: list, seed: Path, use_seed: bool, expected: float) -> None:
         die("拼接结果没通过检查，已保留在 %s 和各分片，不会覆盖。可以加 --force 重新下载有问题的范围。" % tmp)
     shutil.move(str(tmp), str(j.out))
     if not j.a.keep:
-        for f in [p["file"] for p in plan] + list(j.parts.glob("_*")) + list(j.parts.glob("r_*")) + list(j.parts.glob("h_*")) + [seed]:
-            f.unlink(missing_ok=True)
-        try:
-            j.parts.rmdir()
-        except OSError:
-            pass
+        shutil.rmtree(j.parts, ignore_errors=True)
     print("完成：%s" % j.out)
 
 
