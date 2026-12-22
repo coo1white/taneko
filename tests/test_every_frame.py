@@ -39,6 +39,20 @@ class EveryFrame(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.missing(self.w.projects / "p" / "p.mkv", "v.mp4", 0, 14.8, "a"), [])
 
+    def test_a_lost_segment_is_downloaded_again(self):
+        """分段下载 HLS 时，有一片服务器没给，或只给了一半：ffmpeg 会跳过去，还说成功。丢的是第一片的话，整段时间会错开几秒，检查也看不出来；丢的是中间的，重跑多少次都过不了。"""
+        self.encode("h", secs=20, extra=["-bf", "0"])
+        self.w.source, self.w.info = self.w.server.url + "h.m3u8", self.w.fmt("h.m3u8", acodec="aac")
+        for lost, times, how in ("h_000.ts", (2, 3), "500"), ("h_003.ts", (2,), "cut:300"):
+            with self.subTest(lost=lost):
+                self.w.server.count.clear()
+                self.w.server.fault = lambda p, n: how if p == lost and n in times else None
+                name = "p%s%d" % (lost[4], times[0])
+                self.w.taneko("init", name, "https://x.test/v", "--browser", "none", "--section", "2-12")
+                rc, out = self.w.taneko("fetch", name, "--sections")
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(self.missing(self.w.projects / name / (name + ".mkv"), "h.m3u8", 2.1, 12, "v"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

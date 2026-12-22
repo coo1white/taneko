@@ -15,6 +15,9 @@ def s2t(x) -> str:
     return "%d:%02d:%02d" % (x // 3600, x % 3600 // 60, x % 60)
 
 
+LOST = 1000     # _Job.piece 的返回值：下好了，但中间有一小段服务器没给。第一小段没给时，时间会整个错开，检查看不出来
+
+
 def _verify_piece(path: Path, a: float, b: float, last: bool):
     """返回 (ok, 说明)。视频要从 a 之前的关键帧开始、到 b 结束；有音频的话，音频也要盖住 a 到 b。"""
     if not path.exists():
@@ -87,7 +90,7 @@ def _probe(j, a0: float) -> float:
     probe = j.parts / "probe.mkv"
     probe.unlink(missing_ok=True)
     print("先试探 20 秒，确认时间戳正常……")
-    rc = j.piece(probe, a0, a0 + 20)
+    rc = next((c for c in (j.piece(probe, a0, a0 + 20) for _ in range(3)) if c != LOST), 0)
     pk = stitch.video_packets(probe) if probe.exists() else []
     if rc == 0 and not pk:
         die("试探失败：ffmpeg 从这个视频中间截不出内容（有的网站的格式是这样）。加了 --sections 的，去掉再试；不然用 fetch 命令加 --format 换一个格式（yt-dlp -F 看有哪些），"
@@ -116,7 +119,9 @@ def _download(j, plan: list, pending: list) -> None:
             with lock:
                 print("[%d/%d] 第 %d 片 %s → %s（第 %d 次尝试）" % (p["i"] + 1, len(plan), p["i"], s2t(p["a"]), s2t(p["b"]), attempt))
             rc = j.piece(p["file"], p["a"], p["b"])
-            ok, msg = _verify_piece(p["file"], p["a"], p["b"], p["last"]) if rc == 0 else (False, "退出码 %s" % rc)
+            ok, msg = _verify_piece(p["file"], p["a"], p["b"], p["last"]) if rc in (0, LOST) else (False, "退出码 %s" % rc)
+            if ok and rc == LOST and attempt < j.a.retries:     # 一直没有就先收下：可能网站上就缺，拼好后还会检查
+                ok, msg = False, "中间有一小段服务器没给"
             ok = ok or (msg == before and msg.startswith("音频"))     # 再下一次还是停在同一处：源视频自己就没有声音
             with lock:
                 print("   第 %d 片%s（%s）" % (p["i"], "完成，用时 %.0f 秒" % (time.time() - t0) if ok else "失败", msg))
@@ -149,7 +154,7 @@ def _own(j, zero: float):
             f.unlink(missing_ok=True)
             a, b = a + zero, min(a + 20, b) + zero
             rc = j.piece(f, max(a - 1, 0), b + 1)
-            pk = stitch.video_packets(f) if rc == 0 and f.exists() else []
+            pk = stitch.video_packets(f) if rc in (0, LOST) and f.exists() else []
             seen.append(bool(pk) and not any(a + 0.03 < t < b - 0.03 for t, _ in (pk if kind == "v" else stitch.audio_packets(f))))
         return all(seen)
     return own
