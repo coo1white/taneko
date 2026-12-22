@@ -75,7 +75,7 @@ class _Job:
 
     def piece(self, path: Path, ta: float, tb: float) -> int:
         cmd = self.ytdlp + ["-q", "--no-warnings"] + self.cookies + self.conn + [
-            "-f", self.fmt, "--download-sections", "*%s-%s" % (sections.s2t(ta), sections.s2t(tb)),
+            "-f", self.fmt, "--download-sections", "*%.3f-%.3f" % (ta, tb),
             "--downloader-args", "ffmpeg_i:-copyts", "--merge-output-format", "mkv",
             "-P", str(self.parts), "-o", path.stem + ".%(ext)s", self.url]
         return subprocess.call(cmd)

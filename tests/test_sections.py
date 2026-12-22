@@ -79,6 +79,27 @@ class Chunk(Case, unittest.TestCase):
             self.assertIn("错误：--chunk", r.stdout[-500:])
             self.assertEqual(r.returncode, 1)
 
+    def test_plan_reaches_the_end(self):
+        """不管范围多长，片都要从头接到尾：最后剩不到 3 秒时并进前一片，不能丢掉。"""
+        import argparse
+        for w0, w1, chunk in ((10, 11, 600), (0, 602, 600), (10.5, 20.5, 600), (0, 1200, 600), (0, 1204, 600)):
+            j = argparse.Namespace(parts=TMP / "none", out=TMP / "none.mkv", d=TMP,
+                                   a=argparse.Namespace(chunk=chunk, force=False, no_seed=False))
+            plan, _ = _plan(j, w0, w1, j.parts / "seed.mkv")
+            self.assertEqual([p["a"] for p in plan] + [w1], [w0] + [p["b"] for p in plan], (w0, w1))
+            self.assertEqual([p["last"] for p in plan], [False] * (len(plan) - 1) + [True])
+
+    def test_two_seconds(self):
+        self.world("10-12")
+        self.fetch()
+        self.assertGreater(self.length(), 1.8)
+
+    def test_fraction_is_not_cut_off(self):
+        self.world("10.5-20.9")
+        self.fetch("--keep")
+        end = stitch.video_packets(next(self.parts.glob("p0*.mkv")))[-1][0]
+        self.assertAlmostEqual(end, 20.9, delta=0.35)
+
 
 class Stop(Case, unittest.TestCase):
     @unittest.skipUnless(os.name == "posix", "Windows 上没法只给子进程组发 Ctrl+C")

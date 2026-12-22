@@ -57,11 +57,11 @@ def _plan(j, w0: float, w1: float, seed: Path):
     use_seed = seed_dur > 30
     if seed.exists() and not use_seed:
         seed.unlink()
-    start = int(max(w0, w0 + seed_dur - 25) if use_seed else w0)  # 种子后面留 25 秒重叠，用来对齐
+    start = max(w0, int(w0 + seed_dur - 25)) if use_seed else w0  # 种子后面留 25 秒重叠，用来对齐
     plan, b = [], start
-    while b < w1 - 3:
-        e = min(b + j.a.chunk, w1)
-        plan.append({"i": len(plan), "a": b, "b": e, "file": j.parts / ("p%d.mkv" % len(plan)), "last": e >= w1 - 0.5})
+    while b < w1:
+        e = b + j.a.chunk if w1 - b > j.a.chunk + 3 else w1     # 最后剩不到 3 秒就并进这一片
+        plan.append({"i": len(plan), "a": b, "b": e, "file": j.parts / ("p%d.mkv" % len(plan)), "last": e == w1})
         b = e
     if not plan:
         die("没有需要下载的范围")
