@@ -175,6 +175,21 @@ class Again(Case, unittest.TestCase):
         self.fetch("--force", "--chunk", "30")
         self.assertEqual(len(self.w.calls()) - n, 1)      # 重跑同一条命令：只补缺的那一片
 
+    def test_force_killed_while_joining_keeps_the_pieces(self):
+        """--force 全部下完、正在拼接时被关掉：重跑同一条命令直接拼，不能从头再下。"""
+        self.world("10-70")
+        self.fetch()
+        code = ("import os, sys; sys.path.insert(0, sys.argv[1]); from taneko import cli, stitch; "
+                "stitch.assemble = lambda *a, **k: os._exit(9); cli.main(['fetch', 'p', '--sections', '--force'])")
+        self.w._plan()
+        r = subprocess.run([sys.executable, "-c", code, str(fakes.REPO)], env=self.w.env, timeout=60, stdout=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 9)
+        n = len(self.w.calls())
+        self.fetch("--force")
+        self.assertEqual(len(self.w.calls()), n)
+        self.fetch("--force")                               # 上次已经做完了：这次是真的重新下
+        self.assertGreater(len(self.w.calls()), n)
+
     def test_already_complete_leaves_no_parts(self):
         self.world("10-40")
         self.fetch()

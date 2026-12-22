@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from . import stitch
-from .core import die
+from .core import Fail, die
 
 
 def s2t(x) -> str:
@@ -171,5 +171,9 @@ def fetch(j, w0: float, w1: float) -> None:
             plan[0]["a"] = min(plan[0]["a"], k + 0.25)
     if pending:
         _download(j, plan, pending)
+    try:
+        _finish(j, plan, seed, use_seed, w1 - w0)
+    except Fail:                # 分片拼不上：下次 --force 要真的从头下。拼到一半被关掉不算，记号留着
+        mark.unlink(missing_ok=True)
+        raise
     mark.unlink(missing_ok=True)
-    _finish(j, plan, seed, use_seed, w1 - w0)
