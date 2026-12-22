@@ -220,7 +220,7 @@ YouTube 偶尔会对新地址返回 403，Taneko 会等几秒再试，再不行�
 <summary><b>配置和目录</b></summary>
 
 - 从源码运行时，项目默认在代码文件夹旁边的 `projects/`。用 pip 安装后，默认在用户目录下的 `taneko/projects/`（Windows 是 `C:\Users\你的用户名\taneko\projects`）。`doctor` 会显示实际位置。
-- 用环境变量改位置：`TANEKO_ROOT`、`TANEKO_PROJECTS`。
+- 用环境变量改位置：`TANEKO_ROOT`、`TANEKO_PROJECTS`（可以写 `~` 和相对路径）。
 
 </details>
 

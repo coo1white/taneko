@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 from .. import hls, progress, ranges, sections, stitch
-from ..core import Stage, count, die, lock, move, span, tool_cmd
+from ..core import Fail, Stage, count, die, lock, move, span, tool_cmd
 from ..project import load_meta, project_dir, video_path
 
 
@@ -175,7 +175,7 @@ def _fetch_whole(j: _Job) -> None:
     if rc == 0 and not j.out.exists():
         die(MANY)
     if rc != 0:
-        die("下载没有完成（退出码 %s）。重跑同一条命令会接着下。" % rc)
+        die("下载没有完成（退出码 %s），原因看上面 yt-dlp 的报错。重跑同一条命令会接着下。" % rc)
     ok, msg = stitch.verify(j.out, need_video=False, own=lambda *_: True)    # 缺了片 yt-dlp 会报错，所以还有空档就是源视频自带的
     print("检查结果：" + msg)
     if not ok:
@@ -193,6 +193,8 @@ def _formats(j: _Job) -> list:
         time.sleep(5 * (n < 2))
     else:
         why = (r.stderr.strip().splitlines() or ["退出码 %s" % r.returncode])[-1][:300]
+        if "TransportError" in r.stderr:
+            die("连不上网站：%s\n检查网络（或代理），再重跑同一条命令。" % why)
         # 分段下载也靠 yt-dlp 取信息，改用它也会失败：直接停下，把原因说清楚
         die("yt-dlp 取不到这个视频的信息：%s\n网站要求登录时（例如 YouTube 说要确认不是机器人），在浏览器里登录这个网站，"
             "再在 meta.json 的 \"fetch\" 里写 \"browser\": \"firefox\"（或你用的浏览器），然后重跑。"
@@ -221,6 +223,8 @@ def _fetch_ranges(j: _Job, w0: float, w1: float, tries: int = 3) -> None:
             have = sum(p.stat().st_size for p in j.parts.rglob("*") if p.is_file())
             n, most = 1 if have > most else n + 1, max(have, most)      # 有进度就重新数
             print("网站一直拒绝这个地址（403），重新取地址再试（第 %d/%d 次）。已下的部分不会丢。" % (n, tries), flush=True)
+        except OSError as e:
+            die("下载中断：%s。已下的部分在 %s，重跑同一条命令会接着下。" % (e, j.parts))
     raise ranges.NoIndex("连着换了 %d 次地址都被拒绝（403）" % tries)
 
 
@@ -238,12 +242,7 @@ def _ranges_once(j: _Job, w0: float, w1: float) -> None:
             files.append((dst, f.get("vcodec") not in (None, "none")))
             j.parts.mkdir(exist_ok=True)
             print("按播放列表下载格式 %s" % f["format_id"], flush=True)
-            try:
-                t0 = hls.download(hls.opener(f.get("http_headers")), f["url"], dst, a, w1, log=lambda m: print(m, flush=True))
-            except ranges.Refused:
-                raise
-            except OSError as e:
-                die("下载中断：%s。已下的部分在 %s，重跑同一条命令会接着下。" % (e, j.parts))
+            t0 = hls.download(hls.opener(f.get("http_headers")), f["url"], dst, a, w1, log=lambda m: print(m, flush=True))
             if shift is None:       # 分片里的时间戳可能不从 0 算：用第一个 HLS 格式（有视频时是视频）的第一片对齐播放列表的时间
                 pk = stitch.video_packets(dst) or stitch.audio_packets(dst)
                 shift, a = (pk[0][0] - t0 if pk else 0.0), min(a, t0)
@@ -269,11 +268,9 @@ def _ranges_once(j: _Job, w0: float, w1: float) -> None:
             bar.update(fin[0] + have, last[0])
         try:
             ranges.download(get, dst, init, lo, hi, size, log=bar.note, tick=tick)
-        except ranges.Refused:
-            raise
-        except OSError as e:
+        except OSError:
             bar.close()
-            die("下载中断：%s。已下的部分在 %s，重跑同一条命令会接着下。" % (e, j.parts))
+            raise
         fin = [fin[0] + init + hi - lo + 1, last[0]]
     bar.close()
     _cut(j, files, w0, w1, shift or 0.0)
@@ -332,6 +329,7 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
 
 def cmd_fetch(a) -> None:
     _need_tools()
+    tool_cmd("yt-dlp", "yt_dlp") or die("找不到 yt-dlp。运行 doctor 看怎么装")
     j = _Job(a)
     with lock(j.d):
         _locked(j, a)
@@ -355,7 +353,13 @@ def _locked(j: _Job, a) -> None:
         a.force = True      # 上次的 --force 没下完：原来的成品还在，接着下
     if a.force or r.get("want") != j.want or other or not j.out.exists():
         _save(j.d, j.want, False, fmt=j.fmt)
-    _fetch(j, a)
+    try:
+        _fetch(j, a)
+    except (Fail, OSError) as e:
+        free = shutil.disk_usage(j.d).free >> 20
+        if free < 100:      # ffmpeg、yt-dlp 自己报的错看不出是硬盘满了
+            die("%s\n硬盘只剩 %d MiB，可能是写不下了：腾出地方，再重跑同一条命令。" % (e, free))
+        raise
     _save(j.d, j.want, True, fmt=j.fmt)
 
 

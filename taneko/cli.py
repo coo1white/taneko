@@ -74,8 +74,11 @@ def main(argv=None) -> int:
 def _call(args) -> int:
     try:
         rc = args.fn(args)
-    except core.Fail as e:
-        print(json.dumps({"error": str(e)}, ensure_ascii=False) if getattr(args, "json", False) else "错误：%s" % e)
+    except BrokenPipeError:
+        raise
+    except (core.Fail, OSError) as e:       # OSError：文件夹不在、没权限、硬盘满……
+        why = str(e) if isinstance(e, core.Fail) else "文件读写出错（%s）。看看这个位置在不在、能不能写" % e
+        print(json.dumps({"error": why}, ensure_ascii=False) if getattr(args, "json", False) else "错误：" + why)
         return core.EXIT_FAIL
     except KeyboardInterrupt:       # Ctrl+C：不打 Python 的报错，告诉用户怎么接着下
         print("\n已停止。已下的部分都留着，重跑同一条命令会接着下。")

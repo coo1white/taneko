@@ -34,6 +34,10 @@ def ascii_url(url: str) -> str:
     return urllib.parse.quote(url, safe="%/:=&?~#+!$,;'@()*[]")
 
 
+class NotServed(OSError):
+    """服务器明确不给（不支持 Range、地址失效……），不是临时的毛病。"""
+
+
 def getter(url: str, headers=None, timeout=60):
     """返回 get(a, b, sink=None)：读字节 a..b（含两端）。给了 sink 就边收边交给它（每次 64 KiB），否则返回全部字节。
     读过一次后，get.total 是服务器报的文件总大小（没报则为 None）。"""
@@ -44,7 +48,7 @@ def getter(url: str, headers=None, timeout=60):
                 # 先核对再收：有的服务器或代理给整个文件、别的位置，或者一个登录网页（HTTP 200）
                 span, _, total = (r.headers.get("Content-Range") or "").rpartition("/")
                 if r.status != 206 or span.split("-")[0].strip("bytes =") != str(a):
-                    raise OSError("服务器给的不是要的那一段（HTTP %d）" % r.status)
+                    raise NotServed("服务器给的不是要的那一段（HTTP %d）" % r.status)
                 if total.isdigit():
                     if get.total not in (None, int(total)):
                         raise OSError("服务器上的文件变了")
@@ -56,7 +60,8 @@ def getter(url: str, headers=None, timeout=60):
         except urllib.error.HTTPError as e:
             if e.code == 403:
                 raise Refused("服务器拒绝了这个地址（HTTP 403）") from e
-            raise OSError("服务器返回 HTTP %d%s" % (e.code, WHY.get(e.code, ""))) from e
+            kind = NotServed if 400 <= e.code < 500 and e.code not in (408, 429) else OSError
+            raise kind("服务器返回 HTTP %d%s" % (e.code, WHY.get(e.code, ""))) from e
         except http.client.HTTPException as e:   # 不是 OSError，不转一下就不会重试，还会露出 Python 报错
             raise OSError("连接断在半路，或者回应看不懂（%s）" % type(e).__name__) from e
         if n != want:
@@ -179,7 +184,10 @@ def index(ext: str, get):
     except Refused:
         raise
     except OSError as e:
-        raise NoIndex("读不到文件开头：%s" % e)
+        if isinstance(e, NotServed) or "CERTIFICATE" in str(e):     # 证书问题：这台机器的 Python 没装根证书，yt-dlp 自带
+            raise NoIndex("读不到文件开头：%s" % e)
+        # 断网、限速：换成分段下载只会请求更多、更慢，所以停下
+        raise OSError("读索引时出错（%s）。一直这样，就用 fetch 加 --sections" % e) from e
     except (struct.error, IndexError, ArithmeticError) as e:   # ArithmeticError：时间单位是 0、数大得离谱
         raise NoIndex("索引读不懂：%s" % e)
     if len(frags) < 2:

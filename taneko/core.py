@@ -21,8 +21,12 @@ except Exception:  # noqa: BLE001
 FRAMEWORK_DIR = Path(__file__).resolve().parent.parent
 # 从源码运行（旁边有 taneko.py）时，项目放在代码文件夹旁边；pip 安装后放在用户目录的 taneko/ 里
 FROM_SOURCE = (FRAMEWORK_DIR / "taneko.py").is_file()
-ROOT = Path(os.environ.get("TANEKO_ROOT") or (FRAMEWORK_DIR.parent if FROM_SOURCE else Path.home() / "taneko"))
-PROJECTS = Path(os.environ.get("TANEKO_PROJECTS") or (ROOT / "projects")).absolute()   # ffmpeg 会换个文件夹运行，不能用相对路径
+def _full(p) -> Path:       # 环境变量可以写 ~ 和相对路径；后面有的命令换了目录运行，所以一开始就换成完整路径
+    return Path(os.path.abspath(os.path.expanduser(p)))
+
+
+ROOT = _full(os.environ.get("TANEKO_ROOT") or (FRAMEWORK_DIR.parent if FROM_SOURCE else Path.home() / "taneko"))
+PROJECTS = _full(os.environ.get("TANEKO_PROJECTS") or (ROOT / "projects"))
 # 提示用户下一条命令时用的写法
 COMMAND = "python %s/taneko.py" % FRAMEWORK_DIR.name if FROM_SOURCE else "taneko"
 
@@ -104,7 +108,7 @@ class Stage:
 # ---------------------------------------------------------------- 外部工具
 def tool_cmd(exe: str, module: str) -> list:
     """优先用和 taneko 装在一起的模块（pip 安装 taneko 时会带上 yt-dlp），
-    再找 PATH 里的可执行文件和用户目录的 Scripts，最后退回 python -m 模块。"""
+    再找 PATH 里的可执行文件和用户目录的 Scripts；都没有就返回 []。"""
     import importlib.util
     if importlib.util.find_spec(module):
         return [sys.executable, "-m", module]
@@ -115,4 +119,4 @@ def tool_cmd(exe: str, module: str) -> list:
             for cand in (base / "Scripts" / (exe + ".exe"), base / (exe + ".exe"), base / "bin" / exe):
                 if cand.exists():
                     return [str(cand)]
-    return [p] if p else [sys.executable, "-m", module]
+    return [p] if p else []

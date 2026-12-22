@@ -249,7 +249,7 @@ class BadIndex(Case, unittest.TestCase):
         self.assertEqual(len(ranges.index("webm", get)[1]), 2000)
         self.asked.clear()
         get = self.serve(lambda n, a, b: good(a, b, data)[:200] if n > 1 else good(a, b, data))
-        with self.assertRaises(ranges.NoIndex):
+        with self.assertRaises(OSError):        # 断网不等于“没有索引”：停下，不改用分段下载
             ranges.index("webm", get)
 
     def test_index_starts_after_the_section(self):
