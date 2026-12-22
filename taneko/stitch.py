@@ -245,7 +245,7 @@ def verify(path, expected_s=None, max_gap=0.1, need_audio=False, need_video=True
     if jam(pk):
         ok, msg = False, msg + "；" + jam(pk)
     if kept:
-        msg += "；源视频自己有 %d 处停顿或没声音的地方，最长 %.1f 秒（在 %.1f 秒处），不是没下到" % (len(kept), kept[0][0], kept[0][2])
+        msg += "；网站给的视频里有 %d 处停顿或没声音的地方，最长 %.1f 秒（在 %.1f 秒处）：多半是源视频自己的，不放心就在浏览器里看一眼这里" % (len(kept), kept[0][0], kept[0][2])
     if expected_s and (not duration_ok(dur, expected_s) or dur > expected_s + 25):
         ok, msg = False, msg + "；与预期 %.0f 秒相差较大" % expected_s
     return ok, msg

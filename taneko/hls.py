@@ -111,7 +111,7 @@ def download(fetch, url: str, dst: Path, a: float, b: float, log=print, retries:
     idx = pick(segs, a, b)
     if not idx:
         raise NoIndex("播放列表里没有 %.0f～%.0f 秒" % (a, b))
-    want = {"n": len(segs), "first": idx[0], "last": idx[-1], "t0": segs[idx[0]][0], **({"joins": joins} if joins else {})}
+    want = {"n": len(segs), "first": idx[0], "last": idx[-1], "t0": segs[idx[0]][0], "ends": [round(sum(segs[i][:2]), 3) for i in idx], **({"joins": joins} if joins else {})}
     folder = dst.with_name(dst.name + ".segs")
     if have != want and folder.exists():
         shutil.rmtree(folder)       # 播放列表变了，已下的分片对不上；删不掉就停下，新旧分片不能混在一起

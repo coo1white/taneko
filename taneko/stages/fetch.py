@@ -287,7 +287,10 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
     src = {"v": [t - off(vids[0]) for t, _ in pk], "a": [t - off(p) for p in (auds or vids)[:1] for t, _ in stitch.audio_packets(p)]}
     head = (stitch.video_packets(tmp) or stitch.audio_packets(tmp) or [(0, 0)])[0][0] + cut
     k0 = min([t - off(vids[0]) for t, key in pk if key] or [k0], key=lambda t: abs(t - head))     # 实际从哪个关键帧开始：可能比要的早一两个
-    own = lambda kind, a, b: a + k0 > w1 - 0.1 or not sections.jumped(j, a + k0, b + k0) and not any(a + 0.03 < t - k0 < b - 0.03 for t in src[kind])  # noqa: E731    下好的文件里这几秒也是空的
+    # 一片只有前半截时，画面和声音一起停，正好停到下一片开始：分不清是源视频的停顿还是网站给的不全，算没下好。声音常比画面早一点停、早一点回来，所以两样合起来看
+    both, ends = sorted(src["v"] + src["a"]), [t for p, _ in files for t in ranges.saved(p.with_name(p.name + ".json")).get("ends", [])]
+    torn = [(a, b) for a, b in zip(both, both[1:]) if b - a > 1 and any(abs(b - t) < 0.5 for t in ends)]
+    own = lambda kind, a, b: a + k0 > w1 - 0.1 or not sections.jumped(j, a + k0, b + k0) and not any(x < b + k0 and y > a + k0 for x, y in torn) and not any(a + 0.03 < t - k0 < b - 0.03 for t in src[kind])  # noqa: E731    下好的文件里这几秒也是空的
     ok, msg = stitch.verify(tmp, expected_s=w1 - min(k0, w0), need_audio=bool(auds), need_video=any(v for _, v in files), own=own)
     print("检查结果：" + msg)
     end = max(src["v"][-1:] + src["a"][-1:])        # 下到的内容在哪一秒结束；画面停住不动时看声音

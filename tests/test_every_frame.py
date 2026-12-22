@@ -96,7 +96,28 @@ class EveryFrame(unittest.TestCase):
         self.w.taneko("init", "p", "https://x.test/v", "--browser", "none", "--section", "2-12")
         rc, out = self.w.taneko("fetch", "p", "--sections")
         self.assertEqual(rc, 0, out)
-        self.assertIn("源视频自己有", out)
+        self.assertIn("网站给的视频里有", out)
+
+    def test_half_a_segment_from_the_site(self, bf="0"):
+        """网站给的一片只有前半截，长度却说得对：以前说完成，还说是源视频自己的停顿，不是没下到。"""
+        self.encode("h", secs=20, seg=4, extra=["-bf", bf])
+        part = self.w.files / "h_002.ts"
+        part.write_bytes(part.read_bytes()[:part.stat().st_size // 376 * 188])
+        rc, out, mkv = self.fetch("2-18")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("断档", out)
+        self.assertFalse(mkv.exists())
+
+    def test_half_a_segment_where_the_sound_comes_back_first(self):
+        """有 B 帧的视频，每一片里声音比画面早一点开始：一样算没下好。"""
+        self.test_half_a_segment_from_the_site(bf="2")
+
+    def test_a_pause_of_the_video_itself(self):
+        """源视频自己停了 1.6 秒（画面和声音都没有），不停在两片的交界：照样收下，说一声。"""
+        self.encode("h", secs=20, seg=4, extra=["-bf", "0", "-vf", "select=not(between(t\\,9\\,10.6))", "-af", "aselect=not(between(t\\,9\\,10.6))", "-fps_mode", "vfr"])
+        rc, out, _ = self.fetch("2-18")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("网站给的视频里有", out)
 
     def test_the_site_lacks_the_very_first_segment(self):
         """整个播放列表的第一片网站上就没有：ffmpeg 从第二片开始算 0 秒，要 11-21 秒会得到 13-23 秒。连着两次缺的一样也不能收下。"""
