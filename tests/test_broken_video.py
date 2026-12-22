@@ -65,6 +65,9 @@ class Broken(unittest.TestCase):
             self.assertEqual((got, hls.pick(segs, a, b)), (init, want))
         with self.assertRaises(core.Fail):
             hls.playlist(text, "", 9, 25, 0.5)
+        text = '#EXT-X-MAP:URI="a"\n' + '#EXTINF:0.2,\nold\n' * 51 + '#EXT-X-MAP:URI="b"\n#EXTINF:20,\nnew\n#EXT-X-ENDLIST\n'
+        got, segs = hls.playlist(text, "", 9.9, 25, 0.5)        # 每片不到半秒：换之前的几片都不能要
+        self.assertEqual((got, {segs[i][2] for i in hls.pick(segs, 9.9, 25)}), ("b", {"new"}))
 
     def test_unreadable_playlist_is_mentioned(self):
         """播放列表读不到（例如网站只认 yt-dlp），照旧分段下载，但要说没法查。"""

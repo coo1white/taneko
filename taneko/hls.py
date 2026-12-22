@@ -64,7 +64,7 @@ def playlist(text: str, base: str, a: float = 0.0, b: float = float("inf"), near
                 if used and init != used[-1] and b - t < near:
                     break
                 if used and init != used[-1] and t - a < near:
-                    used, segs = [], [(x, 0.0, u) for x, _, u in segs]      # 时长改成 0，pick 就不会选
+                    used, segs = [], [(a, 0.0, u) for _, _, u in segs]      # 换之前的都不要：时长改成 0，pick 就不会选
                 if used and init != used[-1]:
                     at, after = ["%d:%02d" % divmod(s, 60) for s in (int(t + 0.001), math.ceil(t - 0.001))]
                     die("视频在 %s 换了编码（换了清晰度，或者插了广告），跨过这里的一段拼起来，后面的画面是坏的。把 meta.json 里的 \"download\" "
