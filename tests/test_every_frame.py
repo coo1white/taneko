@@ -8,7 +8,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fakes  # noqa: E402
 import test_hls  # noqa: E402
-from taneko import sections  # noqa: E402
+from taneko import sections, stitch  # noqa: E402
 
 
 class EveryFrame(unittest.TestCase):
@@ -114,7 +114,7 @@ class EveryFrame(unittest.TestCase):
 
     def test_a_pause_of_the_video_itself(self):
         """源视频自己停了 1.6 秒（画面和声音都没有），不停在两片的交界：照样收下，说一声。"""
-        self.encode("h", secs=20, seg=4, extra=["-bf", "0", "-vf", "select=not(between(t\\,9\\,10.6))", "-af", "aselect=not(between(t\\,9\\,10.6))", "-fps_mode", "vfr"])
+        self.encode("h", secs=20, seg=4, extra=["-bf", "0", "-vf", "select=not(between(t\\,9\\,10.6))", "-bsf:a", "noise=drop=between(pts*tb\\,9\\,10.6)", "-fps_mode", "vfr"])
         rc, out, _ = self.fetch("2-18")
         self.assertEqual(rc, 0, out)
         self.assertIn("网站给的视频里有", out)
@@ -197,8 +197,8 @@ class EveryFrame(unittest.TestCase):
         (d / "p.mkv").unlink()
         (d / "_fetch.json").write_text((d / "_fetch.json").read_text("utf-8").replace("true", "false"), "utf-8")
         half = d / "_parts" / "half.mkv"
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-copyts", "-i", "p0_4-14.mkv", "-c", "copy",
-                        "-bsf:v", "noise=drop=gt(pts*tb\\,12)", "-bsf:a", "noise=drop=gt(pts*tb\\,12)", half.name], check=True, cwd=half.parent)
+        end = stitch.video_packets(half.with_name("p1_14-24.mkv"))[0][0] - 0.8     # 后一片从哪里开始，各版本的 ffmpeg 不一样（14 或 12 秒）：要比它早停，才真的缺
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-copyts", "-i", "p0_4-14.mkv", "-c", "copy", "-to", str(end), half.name], check=True, cwd=half.parent)
         half.replace(half.with_name("p0_4-14.mkv"))
         rc, out = self.w.taneko(*again)
         self.assertEqual(rc, 1, out)

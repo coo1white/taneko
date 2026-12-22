@@ -1,4 +1,5 @@
 """检查会不会过严：源视频本来就有停顿、没声音的地方、关键帧隔得很远、只有声音，都要能下成；真的断档仍要报。"""
+import re
 import subprocess
 import unittest
 from unittest import mock
@@ -13,6 +14,9 @@ class Strict(Base, unittest.TestCase):
         """画面 v、声音 a 各加一道滤镜的源文件；.mp4 带 sidx。args 可以是 -vn / -an。"""
         kind = ["-hls_time", "20", "-hls_playlist_type", "vod"] if name.endswith(".m3u8") else ["-f", "mp4", "-movflags", "+dash+global_sidx+frag_keyframe"] if name.endswith(".mp4") else [
             "-f", "mp4", "-frag_duration", "2000000", "-movflags", "+dash+global_sidx"] if name.endswith(".m4a") else []
+        if a.startswith("aselect="):     # 编码以后再丢声音包：有的 ffmpeg（例如 8.0.1）用 aselect 丢不出空白，声音还是满的
+            args = "-bsf:a", "noise=drop='not(%s)'" % re.sub(r"\bt\b", "pts*tb", a[len("aselect="):].strip("'")), *args
+            a = "anull"
         cmd = ["ffmpeg", "-v", "error", "-y", "-nostdin", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=10:duration=%d" % secs,
                "-f", "lavfi", "-i", "sine=duration=%d" % secs, "-vf", v, "-af", a, "-fps_mode", "vfr", "-c:v", "libx264", "-bf", str(bf), "-b_strategy", "0",
                "-g", str(gop), "-keyint_min", str(gop), "-sc_threshold", "0", "-c:a", "aac", *args, *kind, name]
