@@ -99,6 +99,11 @@ class Hls(unittest.TestCase):
         rc, out = self.w.taneko("fetch", "p", "--force")
         self.assertEqual(rc, 0, out)
 
+    def test_expired_segment_is_explained(self):
+        self.encode("h")
+        self.w.server.fault = lambda p, n: "404" if p == "h_006.ts" else None
+        self.assertIn("地址失效了", self.fetch("10-20")[1])
+
     def test_broken_state_file_does_not_block_reruns(self):
         self.encode("h")
         parts = self.w.projects / "p" / "_parts"

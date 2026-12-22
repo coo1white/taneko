@@ -14,7 +14,7 @@ import urllib.request
 from pathlib import Path
 
 from .progress import Bar
-from .ranges import NoIndex, Refused, _retry, ascii_url
+from .ranges import WHY, NoIndex, Refused, _retry, ascii_url
 
 
 def opener(headers=None, timeout=60):
@@ -29,7 +29,7 @@ def opener(headers=None, timeout=60):
         except urllib.error.HTTPError as e:
             if e.code == 403:
                 raise Refused("服务器拒绝了这个地址（HTTP 403）") from e
-            raise
+            raise OSError("服务器返回 HTTP %d%s" % (e.code, WHY.get(e.code, ""))) from e
     return fetch
 
 
