@@ -46,7 +46,7 @@ class Loose(Base, unittest.TestCase):
         self.ok("run", "p")
 
     def test_last_seconds_missing(self):
-        self.assertIn("结尾", self.bad_pieces({}, {"v": "trim=0:33", "a": "atrim=0:33"}))
+        self.assertIn("结尾差", self.bad_pieces({}, {"v": "trim=0:33", "a": "atrim=0:33"}))
 
     def test_last_sound_missing(self):
         """最后 3 秒多没有声音，要说出来；每秒 1 帧（幻灯片、网课）时也一样。"""
@@ -86,9 +86,9 @@ class Loose(Base, unittest.TestCase):
 
     def test_two_frames_a_second_with_sound(self):
         """每秒 2 帧、带 B 帧：最后几帧的先后顺序会让画面比声音多出一两秒，不是少了声音。"""
-        self.src("v.mp4", "-an", secs=60, gop=16, v="fps=2", bf=3); self.src("a.m4a", "-vn", secs=60)
+        self.src("v.mp4", "-an", secs=60, gop=10, v="fps=2", bf=3); self.src("a.m4a", "-vn", secs=60)
         self.two("v.mp4", "a.m4a")
-        self.start("--section", "23-45")
+        self.start("--section", "23-45.4")
         self.ok("run", "p")
 
     def test_piece_that_starts_from_the_very_beginning(self):
