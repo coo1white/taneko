@@ -156,7 +156,7 @@ def _ranges_once(j: _Job, w0: float, w1: float) -> None:
         if not dst.exists():
             get = ranges.getter(f["url"], f.get("http_headers"))
             init, frags = ranges.index(f["ext"], get)
-            size = f.get("filesize") or get.total   # B 站等网站不给确切大小，用服务器报的
+            size = get.total or f.get("filesize")   # 以服务器报的为准：yt-dlp 说的可能没有，也可能不对
             if not size:
                 raise ranges.NoIndex("不知道格式 %s 的文件大小" % f.get("format_id"))
             t0, lo, hi = ranges.pick(frags, size, a, w1)

@@ -13,6 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import fakes  # noqa: E402
 from taneko import ranges  # noqa: E402
 
 DATA = random.Random(1).randbytes(300_000)
@@ -243,6 +244,17 @@ class BadIndex(Case, unittest.TestCase):
     def test_index_starts_after_the_section(self):
         with self.assertRaises(ranges.NoIndex):
             ranges.pick([(1000.0, 500), (1005.0, 900)], 2000, 10, 20)
+
+
+class EndToEnd(unittest.TestCase):
+    def test_yt_dlp_reports_a_wrong_size(self):
+        with fakes.World() as w:
+            w.make("v.mp4", 60)
+            w.info = w.fmt("v.mp4", filesize=10**6)
+            w.taneko("init", "p", "https://x.test/v", "--browser", "none", "--section", "40-60")
+            rc, out = w.taneko("run", "p")
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn("改用分段下载", out)
 
 
 if __name__ == "__main__":
