@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 try:
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)     # 接到 tee 或文件时也一行一行地出
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 except Exception:  # noqa: BLE001
     pass

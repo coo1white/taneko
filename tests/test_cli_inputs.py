@@ -2,6 +2,7 @@
 import json
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -65,6 +66,15 @@ class Cli(unittest.TestCase):
                 err = p.stderr.read().decode("utf-8")
                 p.stderr.close()
                 self.assertEqual((p.wait(), err), (1, ""), name)
+
+    def test_piped_output_shows_up_at_once(self):
+        """taneko run p | tee log：分段下载一片要好几分钟，每一行都要马上看得到，不能攒到最后。"""
+        self.w.extra = {"sleep": 2, "rc": 1}
+        p = self.w.start("fetch", "p", "--sections")
+        p.stdout.readline()
+        t = time.monotonic()
+        p.communicate()
+        self.assertGreater(time.monotonic() - t, 1.5, "都做完了才显示第一行")
 
 
 if __name__ == "__main__":
