@@ -146,6 +146,12 @@ def audio_packets(path):
     return pk
 
 
+def piece_audio(path, first: float):
+    """一片里的音频包。ffmpeg 从 HLS 中间截时，会多带上前面的音频（甚至整个视频开头的）：比画面起点 first 早 0.3 秒以上的不算。"""
+    ap = audio_packets(path)
+    return [p for p in ap if p[0] > first - 0.3] or ap
+
+
 def tolerance(expected: float) -> float:
     """“下载完整”的唯一标准：最多比预期短 1%，至少 6 秒（关键帧间隔），最多 25 秒。"""
     return min(25.0, max(6.0, expected * 0.01))
@@ -155,10 +161,13 @@ def duration_ok(actual: float, expected: float) -> bool:
     return actual > 0 and actual >= expected - tolerance(expected)   # 0 秒：空文件或打不开
 
 
-def _split(src, dst, kind, workdir):
-    """把一条流（v 或 a）原样抽成单独的文件，时间戳不变。"""
+def _split(src, dst, kind, workdir, since):
+    """把一条流（v 或 a）原样抽成单独的文件，时间戳不变。音频丢掉 since 秒之前的（见 piece_audio）。"""
+    t = "%.3f" % (since - 0.05)
+    drop = ["-ss", t, "-output_ts_offset", t] if kind == "a" and since > 1 else []
     r = subprocess.run([_ff("ffmpeg"), "-nostdin", "-v", "error", "-y", "-copyts", "-i", str(src), "-map", "0:%s:0" % kind,
-                        "-c", "copy", str(dst)], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(workdir))
+                        "-c", "copy"] + drop + [str(dst)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(workdir))
     if r.returncode != 0:
         raise RuntimeError("抽取%s失败：%s" % ("视频" if kind == "v" else "音频", r.stderr[-300:]))
 
@@ -169,9 +178,9 @@ def _seams(chunks, seed, log):
     视频在下一段的第一个关键帧处接上；音频在下一段音频的起点处接上（音频从请求的起点开始，
     比关键帧晚），所以上一段的音频要多留一点，接缝处才不会没声音。两者用同一个起点，音画同步。"""
     vpk = [video_packets(c) for c in chunks]
-    apk = [audio_packets(c) for c in chunks]
     if not all(vpk):
         raise RuntimeError("有分片里没有视频包")
+    apk = [piece_audio(c, pk[0][0]) for c, pk in zip(chunks, vpk)]
     audio = all(apk)
     if any(apk) and not audio:
         raise RuntimeError("有的分片有音频，有的没有，请重跑 fetch")
@@ -215,7 +224,7 @@ def assemble(out, chunks, seed=None, workdir=None, log=print):
         with open(lst, "w", encoding="utf-8") as f:
             for n, it in enumerate(items):
                 part = workdir / ("_%s%d.%s" % (kind, n, "mkv" if kind == "v" else "mka"))
-                _split(it["src"], part, kind, workdir)
+                _split(it["src"], part, kind, workdir, it["in"])
                 f.write("file '%s'\ninpoint %.6f\n" % (str(part.resolve()).replace("\\", "/").replace("'", r"'\''"), it["in"]))
                 if kind in it:
                     end = _decode_time(part, it["v"]) if kind == "v" else it["a"]

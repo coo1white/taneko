@@ -59,7 +59,7 @@ if "--download-sections" in a:                   # 截一片：和真的一样�
         sys.exit(1)
     if out.name.startswith("p") and out.name[1].isdigit():      # 正式的片（不是试探的小片）可以换成坏的源
         plan["source"] = plan.get("piece_source") or plan["source"]
-    keep = [] if one and "--remux-video" in a and "VideoRemuxer+ffmpeg_i:-copyts" not in a else ["-copyts"]     # 换封装时不说明，时间就从 0 算
+    keep = [] if one and "--remux-video" in a and "VideoRemuxer+ffmpeg_i:-copyts" not in a else opt("--downloader-args").split(":", 1)[1].split()     # 换封装时不说明，时间就从 0 算
     ins = []
     for src in [plan["source"]] + plan.get("audio", []):    # 声音是另一个文件时，两边各自跳到起点
         ins += ["-ss", str(s), "-t", str(e - s)] + keep + ["-i", src]
@@ -123,6 +123,7 @@ class Server:
                 pass
         self.http = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
         self.http.daemon_threads = True
+        self.http.handle_error = lambda *a: None        # 客户端提前断开（ffmpeg 常这样），不打一屏报错
         self.url = "http://127.0.0.1:%d/" % self.http.server_port
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
 

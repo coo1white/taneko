@@ -44,6 +44,10 @@ class Case:
         self.assertNotIn("Traceback", out)
         return out
 
+    def pieces(self):
+        """yt-dlp 每次截片时的参数（不算只取信息的）。"""
+        return [c for c in self.w.calls() if "--download-sections" in c]
+
     def half(self, a, b):
         """用户放进来的半截文件：原视频的 a～b 秒，时间从 0 开始。"""
         subprocess.run(FF + ["-ss", str(a), "-t", str(b - a), "-i", str(SRC), "-c", "copy", str(self.out)], check=True)
@@ -120,7 +124,7 @@ class Stop(Case, unittest.TestCase):
         self.w.extra = {"sleep": 1.5}
         p = self.w.start("fetch", "p", "--sections", "--chunk", "30", start_new_session=True)
         try:
-            while p.poll() is None and len(self.w.calls()) < 3:      # 试探、第 0 片；第 0 片下完，正在下第 1 片
+            while p.poll() is None and len(self.pieces()) < 3:      # 试探、第 0 片；第 0 片下完，正在下第 1 片
                 time.sleep(0.05)
             time.sleep(0.5)
             t = time.time()
@@ -131,9 +135,33 @@ class Stop(Case, unittest.TestCase):
                 os.killpg(p.pid, signal.SIGKILL)
         self.assertLess(time.time() - t, 2, out)
         self.assertEqual(p.returncode, 130, out)
-        self.assertEqual(len(self.w.calls()), 3, "停下之后不能再下新的片")
+        self.assertEqual(len(self.pieces()), 3, "停下之后不能再下新的片")
         self.w.extra = {}
         self.assertIn("共 3 片，已完成 1 片", self.fetch("--chunk", "30"))
+
+
+class Hls(Case, unittest.TestCase):
+    """HLS 走分段下载（分片加密了，或按字节范围存放时）：分片里的时间从 1.4 秒之类开始，不是 0。"""
+
+    def go(self, names):
+        self.world("22-42")
+        for n in names:
+            self.w.make("h.m3u8", 60) if n == "h.m3u8" else subprocess.run(FF + [
+                "-i", str(SRC), "-map", "0:" + n[0], "-t", "60", "-c", "copy", "-hls_time", "5", "-hls_playlist_type", "vod",
+                str(self.w.files / n)], check=True)
+        self.w.source, *sound = [self.w.server.url + n for n in names]
+        self.w.info, self.w.extra = self.w.fmt(names[0]), {"audio": sound}
+        self.fetch("--chunk", "10", "--retries", "1")
+        v, a = stitch.video_packets(self.out), stitch.audio_packets(self.out)
+        self.assertGreater(a[-1][0], 19)
+        self.assertLess(a[0][0] - v[0][0], 0.5)
+
+    def test_time_does_not_start_at_zero(self):
+        self.go(["h.m3u8"])
+
+    def test_picture_and_sound_apart(self):
+        """ffmpeg 从中间截时，会把整个视频开头的一个音频包也带上；不能当成有 20 秒没声音。"""
+        self.go(["v.m3u8", "a.m3u8"])
 
 
 class Joint(unittest.TestCase):
@@ -155,21 +183,21 @@ class Again(Case, unittest.TestCase):
         t = time.time()
         self.assertIn("还有 1 片没下成功（第 1 片）", self.fetch("--chunk", "30", "--jobs", "2", "--retries", "1", rc=1))
         self.assertLess(time.time() - t, 5, "最后一次失败之后不用再等")
-        self.w.extra, n = {}, len(self.w.calls())
+        self.w.extra, n = {}, len(self.pieces())
         self.fetch("--chunk", "30", "--jobs", "2")
-        self.assertEqual(len(self.w.calls()) - n, 1)      # 只补缺的那一片
+        self.assertEqual(len(self.pieces()) - n, 1)      # 只补缺的那一片
 
     def test_force_downloads_again(self):
         self.world("10-60")
         self.fetch("--keep")
-        old, n = self.out.read_bytes(), len(self.w.calls())
+        old, n = self.out.read_bytes(), len(self.pieces())
         self.w.extra = {"rc": 1}
         self.fetch("--force", "--retries", "1", rc=1)
         self.assertEqual(self.out.read_bytes(), old, "没下成时，原来的成品还在原处")
         self.w.extra = {}
         self.assertNotIn("种子", self.fetch("--force"))
-        self.assertEqual(float(self.w.calls()[-1][self.w.calls()[-1].index("--download-sections") + 1].split("-")[1]), 60)
-        self.assertGreater(len(self.w.calls()) - n, 2)
+        self.assertEqual(float(self.pieces()[-1][self.pieces()[-1].index("--download-sections") + 1].split("-")[1]), 60)
+        self.assertEqual(len(self.pieces()) - n, 2)       # 试探和第 0 片都重新下
         self.assertGreater(self.length(), 49)
 
     def test_interrupted_force_resumes(self):
@@ -177,9 +205,9 @@ class Again(Case, unittest.TestCase):
         self.fetch("--chunk", "30")
         self.w.extra = {"fail_from": [40]}
         self.fetch("--force", "--chunk", "30", "--retries", "1", rc=1)
-        self.w.extra, n = {}, len(self.w.calls())
+        self.w.extra, n = {}, len(self.pieces())
         self.fetch("--force", "--chunk", "30")
-        self.assertEqual(len(self.w.calls()) - n, 1)      # 重跑同一条命令：只补缺的那一片
+        self.assertEqual(len(self.pieces()) - n, 1)      # 重跑同一条命令：只补缺的那一片
 
     def test_force_killed_while_joining_keeps_the_pieces(self):
         """--force 全部下完、正在拼接时被关掉：重跑同一条命令直接拼，不能从头再下。"""
@@ -190,11 +218,11 @@ class Again(Case, unittest.TestCase):
         self.w._plan()
         r = subprocess.run([sys.executable, "-c", code, str(fakes.REPO)], env=self.w.env, timeout=60, stdout=subprocess.DEVNULL)
         self.assertEqual(r.returncode, 9)
-        n = len(self.w.calls())
+        n = len(self.pieces())
         self.fetch("--force")
-        self.assertEqual(len(self.w.calls()), n)
+        self.assertEqual(len(self.pieces()), n)
         self.fetch("--force")                               # 上次已经做完了：这次是真的重新下
-        self.assertGreater(len(self.w.calls()), n)
+        self.assertGreater(len(self.pieces()), n)
 
     def test_already_complete_leaves_no_parts(self):
         self.world("10-40")

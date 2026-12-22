@@ -30,7 +30,7 @@ def _verify_piece(path: Path, a: float, b: float, last: bool):
     tol = 6 if last else 3
     if end < b - tol:
         return False, "视频没下完整：结尾 %.1f 秒，应到 %.1f 秒%s" % (end, b, "。视频可能只到这里，是的话改 meta.json 里的 \"download\"" * last)
-    ap = stitch.audio_packets(path)
+    ap = stitch.piece_audio(path, first)
     if ap:
         if ap[0][0] > a + 1.0:
             return False, "音频起点 %.1f 秒，晚于 %.1f 秒" % (ap[0][0], a)
@@ -87,7 +87,10 @@ def _probe(j, a0: float) -> float:
     print("先试探 20 秒，确认时间戳正常……")
     rc = j.piece(probe, a0, a0 + 20)
     pk = stitch.video_packets(probe) if probe.exists() else []
-    if rc != 0 or not pk:
+    if rc == 0 and not pk:
+        die("试探失败：ffmpeg 从这个视频中间截不出内容（有的网站的格式是这样）。用 fetch 命令加 --format 换一个格式（yt-dlp -F 看有哪些），"
+            "或去掉 meta.json 里的 \"download\"，下整条。")
+    if rc != 0:
         die("试探失败（退出码 %s）。看上面 yt-dlp 的报错：常见原因是网络、cookies 过期或格式不存在（用 yt-dlp -F 看有哪些格式）。" % rc)
     if pk[0][0] < min(a0 - 15, 2):
         die("-copyts 没有生效：试探片的起点是 %.1f 秒，应约为 %.0f 秒。请升级 yt-dlp 和 ffmpeg 后重试。" % (pk[0][0], a0))
@@ -189,6 +192,8 @@ def fetch(j, w0: float, w1: float) -> None:
             p["file"].unlink(missing_ok=True)
             pending.append(p)
     print("共 %d 片，已完成 %d 片，还要下 %d 片" % (len(plan), len(plan) - len(pending), len(pending)))
+    if pending:
+        j.look()
     if plan[0] in pending:
         k = _probe(j, plan[0]["a"])
         if not use_seed and k < plan[0]["a"]:

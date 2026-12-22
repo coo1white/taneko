@@ -131,11 +131,19 @@ class _Job:
             cfile.is_file() or die("找不到 cookies 文件 %s" % cfile)     # yt-dlp 不会报错，只会当成没登录
             self.cookies = ["--cookies", str(cfile)]
         self.conn = connection_args(getattr(a, "connections", None), fcfg.get("connections", 1))
+        self.hls = None         # 选中的格式里有没有 HLS；None：还没问过 yt-dlp
+
+    def look(self) -> None:
+        """分段下载之前要知道是不是 HLS。"""
+        if self.hls is None:
+            with contextlib.suppress(ranges.NoIndex):
+                _formats(self)
 
     def piece(self, path: Path, ta: float, tb: float) -> int:
         cmd = self.ytdlp + self.cookies + self.conn + [
             "-f", self.fmt, "--download-sections", "*%.3f-%.3f" % (ta, tb),
-            "--downloader-args", "ffmpeg_i:-copyts", "--merge-output-format", "mkv",
+            # HLS 的时间常从 1.4 秒之类开始，让 ffmpeg 改成从 0 算；别的格式不能加，音画会差一点点
+            "--downloader-args", "ffmpeg_i:-copyts" + " -start_at_zero" * bool(self.hls), "--merge-output-format", "mkv",
             "-P", str(self.parts), "-o", path.name, self.url]     # 名字写死：单个文件时 yt-dlp 不会改成 mkv
         return subprocess.call(cmd)
 
@@ -190,10 +198,11 @@ def _formats(j: _Job) -> list:
             "\n没有浏览器的服务器：从浏览器导出 cookies.txt，在 \"fetch\" 里写 \"cookies\": \"文件路径\"。" % why)
     info = json.loads((r.stdout.strip() or die(MANY)).splitlines()[-1])
     (w0, w1), dur = j.want["range"], info.get("duration")       # 直播的时长还在变，不能信；没报时长就照旧下
-    if dur and info.get("live_status") not in ("is_live", "post_live") and (w0 >= dur or w1 > dur + stitch.tolerance(w1 - w0)):
+    if not j.a.sections and dur and info.get("live_status") not in ("is_live", "post_live") and (w0 >= dur or w1 > dur + stitch.tolerance(w1 - w0)):
         die("视频只有 %s 长，要下的是 %s → %s。改 meta.json 里的 \"download\"，再重跑。（要是网站把时长写错了，用 fetch 加 --sections 直接下）"
             % tuple(map(sections.s2t, (dur, w0, w1))))
     fs = info.get("requested_formats") or [info]
+    j.hls = any("m3u8" in str(f.get("protocol")) for f in fs)
     for f in fs:
         if f.get("protocol") not in ("https", "m3u8_native", "m3u8") or not f.get("url"):
             raise ranges.NoIndex("格式 %s 不是能按字节读的单个文件，也不是 HLS 播放列表" % f.get("format_id"))
