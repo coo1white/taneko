@@ -66,5 +66,39 @@ class WhichFile(Base, unittest.TestCase):
         self.assertTrue(self.out.exists())
 
 
+class BadMeta(Base, unittest.TestCase):
+    BAD = {"逗号": '{"source_url": "u"\n "section": {}}', "列表": "[]", "section": '{"source_url": "u", "section": "4-14"}',
+           "fetch": '{"source_url": "u", "fetch": "firefox"}', "范围": '{"source_url": "u", "section": {"download": "abc"}}'}
+
+    def test_says_what_is_wrong(self):
+        self.d.mkdir(parents=True)
+        for what, text in self.BAD.items():
+            (self.d / "meta.json").write_text(text, "utf-8")
+            for cmd in ("run", "status"):
+                with self.subTest(what=what, cmd=cmd):
+                    rc, out = self.w.taneko(cmd, "p")
+                    self.assertEqual(rc, 1, out)
+                    self.assertIn("错误：", out)
+                    self.assertNotIn("Traceback", out)
+
+    def test_not_utf8(self):
+        self.d.mkdir(parents=True)
+        (self.d / "meta.json").write_bytes('{"source_url": "中文"}'.encode("gbk"))
+        rc, out = self.w.taneko("run", "p")
+        self.assertIn("错误：", out)
+        self.assertNotIn("Traceback", out)
+
+    def test_one_bad_project_does_not_hide_the_others(self):
+        self.init()
+        bad = self.w.projects / "a坏的"
+        bad.mkdir()
+        (bad / "meta.json").write_text("{", "utf-8")
+        out = self.ok("status")
+        self.assertIn("a坏的  错误：", out)
+        self.assertIn("p  下一步：", out)
+        rows = json.loads(self.ok("status", "--json"))["projects"]
+        self.assertEqual([(r["project"], r["next"], bool(r.get("error"))) for r in rows], [("a坏的", "fetch", True), ("p", "fetch", False)])
+
+
 if __name__ == "__main__":
     unittest.main()

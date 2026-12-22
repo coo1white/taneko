@@ -65,7 +65,17 @@ def create(name: str, url: str, section=None, browser=None) -> Path:
 
 
 def load_meta(d: Path) -> dict:
-    return json.loads((d / "meta.json").read_text("utf-8-sig"))
+    """读 meta.json；手改时写坏了就说清楚哪里不对。"""
+    f = d / "meta.json"
+    try:
+        meta = json.loads(f.read_text("utf-8-sig"))
+    except json.JSONDecodeError as e:
+        die("%s 第 %d 行附近写错了，看看是不是多了或少了逗号、引号、括号" % (f, e.lineno))
+    except (OSError, UnicodeDecodeError) as e:
+        die("%s 读不了（要存成 UTF-8 编码）：%s" % (f, e))
+    if not isinstance(meta, dict) or any(not isinstance(meta.get(k) or {}, dict) for k in ("section", "fetch")):
+        die("%s 写得不对：整个文件、section 和 fetch 都要用大括号 { } 括起来" % f)
+    return meta
 
 
 def save_meta(d: Path, meta: dict) -> None:

@@ -204,7 +204,7 @@ YouTube 偶尔会对新地址返回 403，Taneko 会等几秒再试，再不行�
 | `2` | 命令参数不对 | 看 `--help` |
 | `130` | 按了 Ctrl+C | 重跑同一条命令，接着下 |
 
-`status --json` 给出每个项目的 `next`（下一步）和每一步的 `state`（`done` / `next` / `todo`）。
+`status --json` 给出每个项目的 `next`（下一步）和每一步的 `state`（`done` / `next` / `todo`）。某个项目看不了时（例如 `meta.json` 写坏了），它那一行多一个 `error` 说明原因，别的项目照常列出。
 
 </details>
 
