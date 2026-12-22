@@ -64,6 +64,18 @@ class EveryFrame(unittest.TestCase):
                 self.assertEqual(rc, 0, out)
                 self.assertEqual(self.missing(self.w.projects / name / (name + ".mkv"), "h.m3u8", 2.1, 12, "v"), [])
 
+    def test_a_file_that_breaks_off_is_downloaded_again(self):
+        """不是 HLS 的也一样：连接断在半路，ffmpeg 照样说成功，结尾少几秒还在允许的误差里。"""
+        self.encode("h", secs=20, extra=["-bf", "0"])
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", "h.m3u8", "-c", "copy", "-movflags", "+faststart", "v.mp4"], check=True, cwd=self.w.files)
+        self.w.source, self.w.info = self.w.server.url + "v.mp4", self.w.fmt("v.mp4", acodec="aac", protocol="http_dash_segments")
+        size = (self.w.files / "v.mp4").stat().st_size
+        self.w.server.fault = lambda p, n: "cut:%d" % (size * 0.93) if n == 2 else None
+        self.w.taneko("init", "p", "https://x.test/v", "--browser", "none", "--section", "0-20")
+        rc, out = self.w.taneko("fetch", "p", "--sections")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.missing(self.w.projects / "p" / "p.mkv", "v.mp4", 0.1, 20, "a"), [])
+
     def test_a_segment_the_site_never_had(self):
         """网站上就缺一片：连着两次缺的一样，就收下，不要永远说没下成功。"""
         self.encode("h", secs=20, extra=["-bf", "0"])

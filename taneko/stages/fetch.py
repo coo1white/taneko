@@ -141,18 +141,17 @@ class _Job:
                     print("读不到播放列表（%s），没法查视频中途有没有换编码：下完看一下画面对不对" % e)
 
     def piece(self, path: Path, ta: float, tb: float) -> tuple:
-        """截一片，返回 (退出码, 缺了什么)。HLS 里有一小段没下到时，ffmpeg 跳过它，照样说成功，只在提示里说一声。"""
+        """截一片，返回 (退出码, 缺了什么)。有一小段没下到，或断在半路时，ffmpeg 照样说成功，只在提示里说一声。"""
         cmd = self.ytdlp + self.cookies + self.conn + [
             "-f", self.fmt, "--download-sections", "*%.3f-%.3f" % (ta, tb),
             # HLS 的时间常从 1.4 秒之类开始，让 ffmpeg 改成从 0 算；别的格式不能加，音画会差一点点
-            "--downloader-args", "ffmpeg_i:-copyts" + " -start_at_zero -loglevel warning" * bool(self.hls), "--merge-output-format", "mkv",
+            "--downloader-args", "ffmpeg_i:-loglevel warning -copyts" + " -start_at_zero" * bool(self.hls), "--merge-output-format", "mkv",
             "-P", ".", "-o", path.name, self.url]     # 名字写死：单个文件时 yt-dlp 不会改成 mkv
         r = subprocess.run(cmd, cwd=self.parts, stderr=subprocess.PIPE)     # 不把路径给 yt-dlp：它会把里面的 $ 和 ~ 换掉
         err = r.stderr.decode("utf-8", "replace")
-        if self.hls and not r.returncode:
-            return 0, " ".join(sorted(set(re.findall(r"Segment \d+ of playlist \d+ failed|ends prematurely at \d+, should be \d+", err))))
-        print(err, end="", file=sys.stderr, flush=True)
-        return r.returncode, ""
+        if r.returncode:
+            print(err, end="", file=sys.stderr, flush=True)
+        return r.returncode, " ".join(sorted(re.findall(r"Segment \d+ of playlist \d+ failed|Failed to open fragment|ends prematurely at \d+, should be \d+", err)))
 
 
 def _set_aside(j: _Job, files: list, why: str) -> None:

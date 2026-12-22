@@ -59,7 +59,7 @@ one = not infos[0].get("requested_formats")      # 画面和声音在一个文�
 ext = "mkv" if not one or "--remux-video" in a else infos[0].get("ext", "mp4")
 # 和真的一样：-P 和 -o 里的 $HOME、~ 会被换掉，写成两个的 %% 不动。在哪个系统上都按 Windows 的规矩来（%HOME% 也换）
 grow = lambda p: ntpath.expandvars(os.path.expanduser(p.replace('%%', '%\1%'))).replace('\1', '')
-out = pathlib.Path(grow(opt("-P"))) / grow(opt("-o")).replace("%(ext)s", ext).replace("%%", "\0").replace("%(title)s", "TITLE").replace("%(format_id)s", str(infos[0].get("format_id", "x"))).replace("%(_|$)s", "$").replace("\0", "%")
+out = pathlib.Path(grow(opt("-P"))) / grow(opt("-o")).replace("%(ext)s", ext).replace("%%", "\0").replace("%(title)s", "TITLE").replace("%(format_id)s", str(infos[0].get("format_id", "x"))).replace("%(filesize,filesize_approx&-{}|)s", "-%d" % infos[0]["filesize"] if infos[0].get("filesize") else "").replace("%(_|$)s", "$").replace("\0", "%")
 out.parent.mkdir(parents=True, exist_ok=True)
 if "--download-sections" in a:                   # 截一片：和真的一样靠 ffmpeg，-copyts 保留绝对时间
     sec = lambda t: sum(float(v) * 60 ** i for i, v in enumerate(reversed(t.split(":"))))

@@ -86,13 +86,15 @@ class Killed(test_done.Base, unittest.TestCase):
         """整条：格式写法没改，网站给的画质却变了（例如刚登录）。以前两种画质接在一个文件里，还说通过。"""
         self.init(secs=30)
         small, n = self.w.source, self.w.source.stat().st_size // 3
-        for change in (False, True):
-            self.w.source, self.w.info["format_id"], self.w.extra = small, "18", {"stop_at": n}
+        for change in (False, "22", "18"):      # 编号一样、大小不同：网站重新转码了
+            self.w.source, self.w.extra = small, {"stop_at": n}
+            self.w.info.update(format_id="18", filesize=small.stat().st_size)
             self.assertEqual(self.w.taneko("run", "p")[0], 1)
             self.assertEqual([f.stat().st_size for f in self.d.iterdir() if ".part" in f.name], [n])
             self.w.extra = {}
             if change:
-                self.w.source, self.w.info["format_id"] = self.big(), "22"
+                self.w.source = self.big()
+                self.w.info.update(format_id=change, filesize=self.w.source.stat().st_size)
             self.ok("run", "p")
             r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(self.out), "-f", "null", "-"], stderr=subprocess.PIPE)
             self.assertEqual((r.stderr[:200], sizes(self.out)), (b"", {"128" if change else "64"}))

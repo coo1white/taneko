@@ -58,10 +58,10 @@ def _until_full(p, d: Path, began: list):
 def _download(j) -> None:
     print("下载整条视频，格式 %s（断了重跑同一条命令，会接着下）" % j.fmt, flush=True)
     print("正在取视频地址（有时要等十几秒）……", flush=True)
-    # 先存成 <name>.taneko-<格式编号>.<ext>：yt-dlp 只看文件名续传，名字里没有编号的话，网站中途换了画质
-    # （例如刚登录），两种画质会接在一个文件里。旧版本留下的 <name>.f137.mp4（或 .part）已经有编号，照旧接着用
+    # 先存成 <name>.taneko-<格式编号>-<大小>.<ext>：yt-dlp 只看文件名续传，名字里没有这两样的话，网站中途换了画质
+    # （例如刚登录）或重新转码，新旧会接在一个文件里。旧版本留下的 <name>.f137.mp4（或 .part）已经有编号，照旧接着用
     mine = glob.escape(j.name) + ".taneko-*"
-    tag = "" if any(j.d.glob(glob.escape(j.name) + ".f*.*")) else ".taneko-%(format_id)s"
+    tag = "" if any(j.d.glob(glob.escape(j.name) + ".f*.*")) else ".taneko-%(format_id)s%(filesize,filesize_approx&-{}|)s"
     for f in j.d.glob(mine + ".mkv"):       # 换封装或合并到一半的，不能当成下好的
         if ".temp." in f.name or not ok(f, {}):
             f.unlink()
