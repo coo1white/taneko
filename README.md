@@ -124,7 +124,7 @@ taneko run game3
 `taneko status` 列出所有项目的进度。
 
 **我有一个以前没下完的文件，能用吗？**
-能。把它改名成 `name` 写的名字（例如 `game3.mkv`），放进项目文件夹，再跑 `run`。
+能。把它改名成 `name` 写的名字（例如 `game3.mkv`），放进项目文件夹，再跑 `run`。它要是和这一段的画面对不上，会报错；这时运行 `taneko fetch game3 --no-seed`，就不用它、从头下，旧文件改名为 `game3.mkv.old` 留着。
 
 **不用 Firefox？**
 建项目时加 `--browser chrome`。写 `--browser none` 表示不读浏览器的登录信息。

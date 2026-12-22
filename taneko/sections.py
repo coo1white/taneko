@@ -39,25 +39,30 @@ def _verify_piece(path: Path, a: float, b: float, last: bool):
     return True, "%.1f 秒 → %.1f 秒%s" % (first, end, "" if ap else "（没有音频）")
 
 
+NO_SEED = "重跑时用 fetch 命令加 --no-seed，就不用旧文件，从头下这一段（旧文件会改名留着）。"
+
+
 def _plan(j, w0: float, w1: float, seed: Path):
     """已有的成品或半截文件，以及分片计划。返回 (plan, use_seed)；成品已完整时返回 (None, False)。"""
     expected = w1 - w0
-    if j.out.exists() and not seed.exists():
-        dur = stitch.video_duration(j.out) or 0.0
-        if stitch.duration_ok(dur, expected) and not j.a.force:
-            ok, msg = stitch.verify(j.out, expected_s=expected)
-            print("%s 已经存在且完整：%s" % (j.out.name, msg))
+    old = seed if seed.exists() else j.out if j.out.exists() else None
+    if old == j.out and stitch.duration_ok(stitch.video_duration(old) or 0.0, expected):
+        if not j.a.force:
+            print("%s 已经存在且完整：%s" % (old.name, stitch.verify(old, expected_s=expected)[1]))
             return None, False
-        if not j.a.force:       # --force 不用旧文件：原来的先留着，新的检查通过了才换掉
-            shutil.move(str(j.out), str(seed))
-            print("发现半截文件 %s（%.1f 分钟），作为种子接着用" % (j.out.name, dur / 60))
-    seed_dur = 0.0
-    if seed.exists() and not j.a.no_seed:
-        pk = stitch.video_packets(seed)
-        seed_dur = (pk[-1][0] - pk[0][0]) if pk else 0
+        old = None              # --force：原来的成品先留着，新的检查通过了才换掉
+    pk = stitch.video_packets(old) if old and not (j.a.no_seed or j.a.force) else []
+    seed_dur = pk[-1][0] - pk[0][0] if pk else 0
     use_seed = seed_dur > 30
-    if seed.exists() and not use_seed:
-        seed.unlink()
+    if old and not use_seed:    # 可能是用户自己放进来的，不能删；后缀不是 .mkv，不会被当成成品
+        bak = j.out.with_name(j.out.name + ".old")
+        while bak.exists():
+            bak = bak.with_name(bak.name + ".old")
+        shutil.move(str(old), str(bak))
+        print("这次不用旧的半截文件（太短，或加了 --no-seed、--force），改名为 %s 留着，不要了可以自己删" % bak.name)
+    elif old == j.out:
+        shutil.move(str(old), str(seed))
+        print("发现半截文件 %s（%.1f 分钟），作为种子接着用" % (j.out.name, seed_dur / 60))
     start = max(w0, int(w0 + seed_dur - 25)) if use_seed else w0  # 种子后面留 25 秒重叠，用来对齐
     plan, b = [], start
     while b < w1:
@@ -65,7 +70,7 @@ def _plan(j, w0: float, w1: float, seed: Path):
         plan.append({"i": len(plan), "a": b, "b": e, "file": j.parts / ("p%d.mkv" % len(plan)), "last": e == w1})
         b = e
     if not plan:
-        die("没有需要下载的范围")
+        die("旧的半截文件比要下的范围还长，接不上。%s" % NO_SEED)
     return plan, use_seed
 
 
@@ -127,7 +132,7 @@ def _finish(j, plan: list, seed: Path, use_seed: bool, expected: float) -> None:
     try:
         stitch.assemble(tmp, [p["file"] for p in plan], seed=seed if use_seed else None, workdir=j.parts)
     except RuntimeError as e:
-        die("拼接失败：%s\n分片都还在 %s，不会丢。" % (e, j.parts))
+        die("拼接失败：%s\n分片都还在 %s，不会丢。%s" % (e, j.parts, "\n旧的半截文件可能不是这一段的。" + NO_SEED if use_seed else ""))
     ok, msg = stitch.verify(tmp, expected_s=expected)
     print("拼接结果：" + msg)
     if not ok:

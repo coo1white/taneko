@@ -164,5 +164,43 @@ class Again(Case, unittest.TestCase):
         self.assertIn("已完成", self.w.taneko("status")[1])
 
 
+class Half(Case, unittest.TestCase):
+    """旧的半截文件。"""
+
+    def test_good_one_is_used(self):
+        self.world("10-100")
+        self.half(10, 60)
+        self.assertIn("种子对齐", self.fetch())
+        self.assertGreater(self.length(), 88)
+
+    def test_wrong_one_has_a_way_out(self):
+        self.world("10-100")
+        data = self.half(60, 95)            # 起点不对，画面对不上
+        self.assertIn("--no-seed", self.fetch(rc=1))
+        self.assertTrue(self.kept(data))
+        self.fetch("--no-seed")
+        self.assertGreater(self.length(), 88)
+        self.assertTrue(self.kept(data), "用户自己放进来的文件不能删")
+
+    def test_unused_one_is_kept(self):
+        for opts, a, b in ((["--no-seed"], 10, 60), ([], 10, 30), (["--force"], 10, 60)):
+            self.world("10-100")
+            data = self.half(a, b)
+            self.assertIn(".old", self.fetch(*opts))
+            self.assertTrue(self.kept(data), opts)
+            self.assertIn("已完成", self.w.taneko("status")[1])
+
+    def test_longer_than_the_range(self):
+        self.world("10-100")
+        self.half(10, 70)
+        self.w.extra = {"rc": 1}
+        self.fetch("--retries", "1", rc=1)
+        self.w.extra = {}
+        self.section("10-40")
+        self.assertIn("--no-seed", self.fetch(rc=1))
+        self.fetch("--no-seed")
+        self.assertAlmostEqual(self.length(), 30, delta=6)
+
+
 if __name__ == "__main__":
     unittest.main()

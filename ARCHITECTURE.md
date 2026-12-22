@@ -43,6 +43,7 @@ cli          命令行：init / run / status / doctor，加上每个阶段的单
 ```
 meta.json        项目配置：来源、片段范围、下载设置
 <name>.mkv       下载完成的视频
+<name>.mkv.old   这次没用上的旧半截文件（不删，留给用户）
 _parts/          下载中的分片（完成后自动删除）
 ```
 
