@@ -159,7 +159,7 @@ class Doctor(unittest.TestCase):
 
 class Flow(unittest.TestCase):
     def meta(self, **kw):
-        m = {"source_url": "u", "video_glob": "*.mkv", "section": {"download": "0:00:00-0:00:10", "name": "g"}}
+        m = {"source_url": "u", "section": {"download": "0:00:00-0:00:10", "name": "g"}}
         m.update(kw)
         return m
 

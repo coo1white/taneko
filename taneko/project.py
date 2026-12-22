@@ -72,10 +72,10 @@ def save_meta(d: Path, meta: dict) -> None:
     (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", "utf-8")
 
 
-def find_video(d: Path, meta: dict):
-    files = [f for f in d.glob(meta.get("video_glob", "*.mkv")) if not f.name.endswith(".part")]
-    files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-    return files[0] if files else None
+def video_path(d: Path, meta: dict) -> Path:
+    """成品的位置（只在这里定义一次）。文件夹里别的 .mkv 不算，例如 yt-dlp 合并到一半留下的 <name>.temp.mkv。"""
+    name = (meta.get("section") or {}).get("name") or (meta.get("fetch") or {}).get("name") or "video"
+    return d / (str(name) + ".mkv")
 
 
 def dirs() -> list:

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .. import hls, progress, ranges, sections, stitch
 from ..core import Stage, die, span, tool_cmd
-from ..project import find_video, load_meta, project_dir
+from ..project import load_meta, project_dir, video_path
 
 
 def expected_duration(meta: dict):
@@ -31,9 +31,9 @@ def expected_duration(meta: dict):
 
 
 def done(d: Path, meta: dict) -> bool:
-    v = find_video(d, meta)
+    v = video_path(d, meta)
     exp = expected_duration(meta)
-    if not v or (exp is not None and (d / "_parts").exists()):
+    if not v.exists() or (exp is not None and (d / "_parts").exists()):
         return False
     dur = stitch.video_duration(v)
     return exp is None or dur is None or stitch.duration_ok(dur, exp)
@@ -63,8 +63,8 @@ class _Job:
         fcfg = meta.get("fetch", {}) or {}
         self.fmt = a.format or fcfg.get("format") or "bv*+ba/b"
         browser = a.browser or fcfg.get("browser") or "firefox"
-        self.name = self.sec.get("name") or fcfg.get("name") or "video"
-        self.out = self.d / (self.name + ".mkv")
+        self.out = video_path(self.d, meta)
+        self.name = self.out.name[:-len(".mkv")]
         self.parts = self.d / "_parts"
         self.ytdlp = tool_cmd("yt-dlp", "yt_dlp")
         self.cookies = [] if browser == "none" else ["--cookies-from-browser", browser]
