@@ -74,6 +74,16 @@ class Broken(unittest.TestCase):
         self.assertEqual((rc, errors), (0, ""), out)
         self.assertIn("没法查", out)
 
+    def test_clock_starts_again_halfway(self):
+        """中间插了一段时间从 0 算的（广告）：分段下载会把它的几十帧挤在同一瞬间。"""
+        a, b = self.encode("x"), self.encode("y", secs=4)
+        cut = a.split("#EXTINF")
+        ad = "#EXT-X-DISCONTINUITY\n#EXTINF" + b.replace("#EXT-X-ENDLIST\n", "#EXT-X-DISCONTINUITY\n").split("#EXTINF", 1)[1]
+        self.write("#EXTINF".join(cut[:9]) + ad + "#EXTINF" + "#EXTINF".join(cut[9:]))
+        rc, out, _ = self.fetch("4-24", "--sections")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("有很多画面挤在一起", out)
+
 
 if __name__ == "__main__":
     unittest.main()

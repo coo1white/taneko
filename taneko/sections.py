@@ -23,6 +23,9 @@ def _verify_piece(path: Path, a: float, b: float, last: bool):
     if not pk:
         return False, "没有视频包"
     first, end = pk[0][0], pk[-1][0]
+    jam = next((t for (t, _), (u, _) in zip(pk, pk[5:]) if u - t < 0.002), None)
+    if jam is not None:     # ffmpeg 遇到往回走的时间，就全排在同一毫秒
+        return False, "时间不对：%s 有很多画面挤在一起，视频在这里可能插了广告。改 meta.json 里的 \"download\" 避开这里；加了 --sections 的，去掉再试" % s2t(jam)
     if not any(key for t, key in pk if t < first + 1):     # 有的视频里，关键帧后面跟着几帧要先显示的，所以它不一定排第一
         return False, "开头没有关键帧"
     if (first < a - 15 and first < 2) or first > a + 0.6:      # 关键帧可能隔得很远；-copyts 没生效时，时间从 0 开始
@@ -118,7 +121,7 @@ def _download(j, plan: list, pending: list) -> None:
             if ok:
                 return
             p["file"].unlink(missing_ok=True)
-            if attempt == j.a.retries or stop.wait(5 * attempt):    # 按了 Ctrl+C 就不再重试
+            if attempt == j.a.retries or msg.startswith("时间不对") or stop.wait(5 * attempt):    # 按了 Ctrl+C 就不再重试
                 break
         failed.append(p["i"])
 
