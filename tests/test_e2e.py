@@ -36,7 +36,7 @@ class Works(unittest.TestCase):
         with fakes.World() as w:
             w.source = w.make("v.mp4", 60)
             w.info = w.fmt("v.mp4", protocol="http_dash_segments")
-            self.assertIn("改用分段下载", self.go(w, "--section", "10-40"))
+            self.assertIn("改用分段下载", self.go(w, "--section", "30-55"))
 
     def test_whole(self):
         with fakes.World() as w:

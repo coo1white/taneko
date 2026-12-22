@@ -33,6 +33,9 @@ class Calls(unittest.TestCase):
             self.assertIn("不止一个视频", out)
             self.assertFalse((self.w.projects / name / (name + ".mkv")).exists())
         self.assertEqual(len(self.w.calls()), 2, "不用重试，再试也一样")
+        rc, out = self.w.taneko("fetch", "p", "--sections")     # 直接分段下载时不先取信息，也要说清楚
+        self.assertEqual(rc, 1, out)
+        self.assertIn("不止一个视频", out)
 
     def test_a_video_opened_from_a_list(self):
         self.w.make("other.mp4", 12)
