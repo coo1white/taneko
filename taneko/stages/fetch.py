@@ -176,25 +176,26 @@ def _fetch_ranges(j: _Job, w0: float, w1: float, tries: int = 3) -> None:
 def _ranges_once(j: _Job, w0: float, w1: float) -> None:
     """取一次地址，读索引，下还没下完的格式（已下完的跳过），再切出这一段。
     HLS 格式按播放列表下（见 hls.py），其余按文件里的索引下（见 ranges.py）。"""
-    todo, files, shift = [], [], 0.0
+    todo, files, shift = [], [], None
     print("正在取视频地址、读索引（YouTube 有时要等十几秒）……", flush=True)
     fs = sorted(_formats(j), key=lambda f: f.get("vcodec") in (None, "none"))   # 视频在前
     a = w0      # 视频从 w0 之前的关键帧开始；音频也从那里下，开头才不会没声音
-    for f in [f for f in fs if f["protocol"] != "https"]:
-        dst = j.parts / ("h_%s_%d-%d.%s" % (f["format_id"], w0, w1, f["ext"]))
-        files.append((dst, f.get("vcodec") not in (None, "none")))
-        j.parts.mkdir(exist_ok=True)
-        print("按播放列表下载格式 %s" % f["format_id"], flush=True)
-        try:
-            t0 = hls.download(hls.opener(f.get("http_headers")), f["url"], dst, a, w1, log=lambda m: print(m, flush=True))
-        except ranges.Refused:
-            raise
-        except OSError as e:
-            die("下载中断：%s。已下的部分在 %s，重跑同一条命令会接着下。" % (e, j.parts))
-        if files[-1][1] or len(fs) == 1:   # 分片里的时间戳可能不从 0 算：用视频第一片对齐播放列表的时间
-            pk = stitch.video_packets(dst) or stitch.audio_packets(dst)
-            shift, a = (pk[0][0] - t0 if pk else 0.0), min(a, t0)
-    for f in [f for f in fs if f["protocol"] == "https"]:
+    for f in fs:
+        if f["protocol"] != "https":
+            dst = j.parts / ("h_%s_%d-%d.%s" % (f["format_id"], w0, w1, f["ext"]))
+            files.append((dst, f.get("vcodec") not in (None, "none")))
+            j.parts.mkdir(exist_ok=True)
+            print("按播放列表下载格式 %s" % f["format_id"], flush=True)
+            try:
+                t0 = hls.download(hls.opener(f.get("http_headers")), f["url"], dst, a, w1, log=lambda m: print(m, flush=True))
+            except ranges.Refused:
+                raise
+            except OSError as e:
+                die("下载中断：%s。已下的部分在 %s，重跑同一条命令会接着下。" % (e, j.parts))
+            if shift is None:       # 分片里的时间戳可能不从 0 算：用第一个 HLS 格式（有视频时是视频）的第一片对齐播放列表的时间
+                pk = stitch.video_packets(dst) or stitch.audio_packets(dst)
+                shift, a = (pk[0][0] - t0 if pk else 0.0), min(a, t0)
+            continue
         dst = j.parts / ("r_%s_%d-%d.%s" % (f["format_id"], w0, w1, f["ext"]))
         files.append((dst, f.get("vcodec") not in (None, "none")))
         if not dst.exists():
@@ -223,23 +224,24 @@ def _ranges_once(j: _Job, w0: float, w1: float) -> None:
             die("下载中断：%s。已下的部分在 %s，重跑同一条命令会接着下。" % (e, j.parts))
         fin = [fin[0] + init + hi - lo + 1, last[0]]
     bar.close()
-    _cut(j, files, w0, w1, shift)
+    _cut(j, files, w0, w1, shift or 0.0)
 
 
 def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None:
     """视频从 w0 之前最近的关键帧开始，音频尽量也从那里开始（开头不会没声音），都到 w1；不重新编码。检查通过才替换成品。
-    shift：文件里的时间戳比视频时间多出的秒数（HLS 分片常从 1.4 秒之类开始），两条流相同。"""
+    shift：HLS 文件（名字以 h_ 开头）里的时间戳比视频时间多出的秒数（分片常从 1.4 秒之类开始）；按索引下的文件没有这个差。"""
+    off = lambda p: shift if p.name.startswith("h_") else 0.0  # noqa: E731
     vids = [p for p, v in files if v] or [files[0][0]]
     auds = [p for p, v in files if not v and p not in vids]
     pk = stitch.video_packets(vids[0]) or stitch.audio_packets(vids[0])
     if not pk:
         die("%s 读不出内容。删掉 %s 再重跑 fetch。" % (vids[0].name, j.parts))
-    k0, tmp = pk[0][0] - shift, j.parts / "_out.mkv"
+    k0, tmp = pk[0][0] - off(vids[0]), j.parts / "_out.mkv"
     # 下好的文件只有一部分字节，ffmpeg 会说“文件提前结束”，这是正常的，所以只显示致命错误
     ff = [shutil.which("ffmpeg") or "ffmpeg", "-v", "fatal", "-y"]
     cmd = ff + ["-i", str(vids[0])]
     if auds:
-        a0, acut = stitch.audio_packets(auds[0])[0][0] - shift, j.parts / "_a.mka"
+        a0, acut = stitch.audio_packets(auds[0])[0][0] - off(auds[0]), j.parts / "_a.mka"
         a1 = max(k0, a0)    # 音频从关键帧开始；音频没下到那么早时，从有的地方开始
         # 在输出端截：WebM 的索引指向原文件的字节位置，在输入端跳转会读不到任何音频
         if subprocess.call(ff + ["-i", str(auds[0]), "-ss", "%.3f" % (a1 - a0), "-map", "0:a:0",

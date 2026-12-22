@@ -149,6 +149,33 @@ class Hls(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertTrue(stitch.audio_packets(mkv))
 
+    def in_sync(self, v, a):
+        """画面用 v、声音用 a（各是一个格式的文件名），成品里音画差多少秒。v 和 a 的 0 秒对应同一时刻。"""
+        rc, out, mkv = self.fetch("11-21", self.w.fmt(v), self.w.fmt(a, vcodec="none", acodec="aac"))
+        self.assertEqual(rc, 0, out)
+        off = []
+        for kind, name in (("v", v), ("a", a)):
+            full = self.w.dir / (kind + "_full.mkv")
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(self.w.files / name), "-c", "copy", str(full)], check=True)
+            src = packets(full, kind)
+            where = {h: t - src[0][0] for t, h in src}
+            t, h = packets(mkv, kind)[0]
+            off.append(where[h] - t)
+        self.assertAlmostEqual(off[0], off[1], delta=0.1)
+        self.assertIn("音频从 0.0 秒", out)          # 声音从画面的关键帧就有，开头不会没声音
+
+    def test_https_video_with_hls_audio(self):
+        self.encode("h", av="a")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-nostdin", "-f", "lavfi", "-i", "mandelbrot=size=64x64:rate=10", "-t", "30",
+                        "-c:v", "libx264", "-bf", "0", "-g", "40", "-keyint_min", "40", "-sc_threshold", "0", "-f", "mp4", "-movflags",
+                        "+dash+global_sidx+frag_keyframe", str(self.w.files / "v.mp4")], check=True)
+        self.in_sync("v.mp4", "h.m3u8")
+
+    def test_hls_video_with_https_audio(self):
+        self.encode("h", av="v", extra=["-bf", "0"])
+        self.w.make("a.m4a", 30, audio=True)
+        self.in_sync("h.m3u8", "a.m4a")
+
 
 if __name__ == "__main__":
     unittest.main()
