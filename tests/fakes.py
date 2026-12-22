@@ -36,12 +36,19 @@ if plan.get("stderr"):
     sys.stderr.write(plan["stderr"] + "\n")
 if plan.get("rc"):
     sys.exit(plan["rc"])
+infos = plan["info"] if isinstance(plan["info"], list) else [plan["info"]]     # 列表：网址里有好几个视频
+if len(infos) > 1 and "--no-playlist" in a and plan.get("in_list"):     # 网址是列表里的某一个视频（带 &list=）
+    infos = [plan["in_list"]]
+if len(infos) > 1 and "!playlist_index" in a:    # 列表里的都被 --match-filters 筛掉：什么都不下，退出码 0
+    sys.exit(0)
 if "-j" in a:                                    # 只取信息
-    for info in plan["info"] if isinstance(plan["info"], list) else [plan["info"]]:
+    for info in infos:
         print(json.dumps(info))
     sys.exit(0)
 opt = lambda k: a[a.index(k) + 1]
-out = pathlib.Path(opt("-P")) / opt("-o").replace("%(ext)s", "mkv").replace("%%", "%")
+one = not infos[0].get("requested_formats")      # 画面和声音在一个文件里：不用合并，要 --remux-video 才会变成 mkv
+ext = "mp4" if one and "--remux-video" not in a else "mkv"
+out = pathlib.Path(opt("-P")) / opt("-o").replace("%(ext)s", ext).replace("%%", "\0").replace("%(title)s", "TITLE").replace("\0", "%")
 if "--download-sections" in a:                   # 截一片：和真的一样靠 ffmpeg，-copyts 保留绝对时间
     sec = lambda t: sum(float(v) * 60 ** i for i, v in enumerate(reversed(t.split(":"))))
     s, e = map(sec, opt("--download-sections").lstrip("*").split("-"))
@@ -49,9 +56,10 @@ if "--download-sections" in a:                   # 截一片：和真的一样�
         sys.exit(1)
     if out.name.startswith("p") and out.name[1].isdigit():      # 正式的片（不是试探的小片）可以换成坏的源
         plan["source"] = plan.get("piece_source") or plan["source"]
+    keep = ["-copyts"] if not one or "VideoRemuxer+ffmpeg_i:-copyts" in a else []     # 换封装时不说明，时间就从 0 算
     ins = []
     for src in [plan["source"]] + plan.get("audio", []):    # 声音是另一个文件时，两边各自跳到起点
-        ins += ["-ss", str(s), "-t", str(e - s), "-copyts", "-i", src]
+        ins += ["-ss", str(s), "-t", str(e - s)] + keep + ["-i", src]
     maps = ["-map", "0", "-map", "1:a"] if plan.get("audio") else []
     sys.exit(subprocess.call(["ffmpeg", "-v", "error", "-y", "-nostdin"] + ins + maps + ["-c", "copy", str(out)]))
 src = pathlib.Path(plan["source"]); n = src.stat().st_size     # 整条
@@ -131,7 +139,7 @@ class World:
         (self.dir / "py" / "yt_dlp" / "__init__.py").write_text("", "utf-8")
         (self.dir / "py" / "yt_dlp" / "__main__.py").write_text(YTDLP, "utf-8")
         self.server = Server(self.files)
-        self.info, self.source, self.extra = {}, "", {}     # extra：假 yt-dlp 的 stderr / rc / sleep / fail_from / audio / piece_source
+        self.info, self.source, self.extra = {}, "", {}     # extra：假 yt-dlp 的 stderr / rc / sleep / fail_from / audio / piece_source / in_list
         self.env = dict(os.environ, FAKE_DIR=str(self.dir), TANEKO_PROJECTS=str(self.projects),
                         PYTHONPATH=str(self.dir / "py"), PYTHONUTF8="1", no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
 

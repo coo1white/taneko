@@ -115,6 +115,7 @@ class _Job:
         cmd = self.ytdlp + ["-q", "--no-warnings"] + self.cookies + self.conn + [
             "-f", self.fmt, "--download-sections", "*%.3f-%.3f" % (ta, tb),
             "--downloader-args", "ffmpeg_i:-copyts", "--merge-output-format", "mkv",
+            "--remux-video", "mkv", "--ppa", "VideoRemuxer+ffmpeg_i:-copyts",     # 画面和声音在一个文件里时不用合并，要另外换成 mkv
             "-P", str(self.parts), "-o", path.stem + ".%(ext)s", self.url]
         return subprocess.call(cmd)
 
