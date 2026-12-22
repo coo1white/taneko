@@ -95,7 +95,7 @@ class Broken(unittest.TestCase):
     def test_clock_jumps_halfway(self):
         """接上别的内容（广告）后，分片里的时间往前跳了 4 秒，或往回跳了 4 秒：前一种画面停住 4 秒、结尾少 4 秒，
         后一种 4 秒的画面挤在同一瞬间。这不是源视频自己的停顿，不能说通过。"""
-        for kind, skip, opts, why in (("fmp4", 10, (), "断档"), ("fmp4", 6, (), "挤在一起"), ("mpegts", 10, (), "断档"), ("mpegts", 10, ("--sections",), "断档"),
+        for kind, skip, opts, why in (("fmp4", 10, (), "断档"), ("fmp4", 6, (), "时间接不上"), ("mpegts", 10, (), "断档"), ("mpegts", 10, ("--sections",), "断档"),
                                       ("加密", 10, (), "断档")):       # 加密的会改用分段下载
             (self.w.files / "k").write_bytes(b"0123456789abcdef")
             info = self.w.dir / "info"
