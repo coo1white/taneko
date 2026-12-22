@@ -72,9 +72,8 @@ class Environment(unittest.TestCase):
     def test_projects_as_a_relative_path_or_with_tilde(self):
         self.video()
         home = {"HOME": str(self.w.dir), "USERPROFILE": str(self.w.dir)}
-        for where, real in ((os.path.relpath(self.w.dir / "rel") if os.name != "nt" else str(self.w.dir / "rel"), "rel"),
-                            ("~" + os.sep + "my", "my")):
-            env = dict(home, TANEKO_PROJECTS=where)
+        for where, real in (("rel", "rel"), ("~" + os.sep + "my", "my")):
+            env = dict(home, TANEKO_PROJECTS=where, cwd=self.w.dir)     # 在临时文件夹里跑：万一没认出 ~，也不会在代码里建一个叫 ~ 的文件夹
             self.init("--section", "10-20", **env)
             rc, out = self.w.taneko("fetch", "p", "--sections", **env)
             self.assertEqual(rc, 0, out)
