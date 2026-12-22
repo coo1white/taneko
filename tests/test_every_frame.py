@@ -3,10 +3,12 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fakes  # noqa: E402
 import test_hls  # noqa: E402
+from taneko import sections  # noqa: E402
 
 
 class EveryFrame(unittest.TestCase):
@@ -27,6 +29,15 @@ class EveryFrame(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         for kind in "va":
             self.assertEqual(self.missing(mkv, "h.m3u8", 5, 11.55, kind), [])
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", "h.m3u8", "-an", "-c", "copy", "-movflags", "+dash+global_sidx+frag_keyframe", "v.mp4"],
+                       check=True, cwd=self.w.files)
+        for end in (11.35, 11.45, 11.55, 11.65):        # 按索引下载，画面单独一个文件
+            self.w.taneko("init", "i%s" % end, "https://x.test/v", "--browser", "none", "--section", "5-%s" % end)
+            self.w.info = {"requested_formats": [self.w.fmt("v.mp4")]}
+            rc, out = self.w.taneko("fetch", "i%s" % end)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("按索引下载格式", out)
+            self.assertEqual(self.missing(self.w.projects / ("i%s" % end) / ("i%s.mkv" % end), "v.mp4", 5, end), [])
 
     def test_sound_at_the_first_seam(self):
         """从 0 秒开始的分段下载：第一片的声音常从 -0.02 秒开始，和第二片接上时不能少一小截。"""
@@ -64,6 +75,30 @@ class EveryFrame(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.missing(mkv, "h.m3u8", 2.1, 14), [])
         self.assertIn("重新转码", out)
+
+    def test_piece_with_a_hole_is_replaced_on_the_next_run(self):
+        """有一片中间缺了几秒，拼好才发现：重跑同一条命令就能补上，不用 --force 全部重下。"""
+        self.encode("h", secs=30)
+        self.w.source, self.w.info = self.w.server.url + "h.m3u8", self.w.fmt("h.m3u8", acodec="aac")
+        self.w.server.fault = lambda p, n: "cut:300" if p == "h_003.ts" and n == 2 else None
+        self.w.taneko("init", "p", "https://x.test/v", "--browser", "none", "--section", "2-22")
+        again = "fetch", "p", "--sections", "--chunk", "10", "--retries", "1"
+        rc, out = self.w.taneko(*again)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("重跑同一条命令", out)
+        rc, out = self.w.taneko(*again)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("已完成 1 片，还要下 1 片", out)
+        self.assertEqual(self.missing(self.w.projects / "p" / "p.mkv", "h.m3u8", 2.1, 22), [])
+
+    def test_a_hole_at_the_seam_replaces_both_pieces(self):
+        d = self.w.dir
+        plan = [{"a": a, "b": a + 5, "file": d / ("%d.mkv" % a)} for a in (0, 5, 10)]
+        for p in plan:
+            p["file"].touch()
+        own = sections._own(SimpleNamespace(parts=d, piece=lambda *_: 1), plan, 0.0)
+        self.assertFalse(own("a", 4.9, 5.5))        # 从前一片的末尾空到后一片的开头：分不出是哪一片缺的
+        self.assertEqual([p["file"].exists() for p in plan], [False, False, True])
 
 
 if __name__ == "__main__":

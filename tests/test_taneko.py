@@ -271,12 +271,12 @@ class Connections(unittest.TestCase):
 
     def test_args_reach_both_yt_dlp_commands(self):
         j, seen = self.job(meta_conn=4), []
-        real = fetch.subprocess.call
-        fetch.subprocess.call = lambda cmd, *a, **k: seen.append(cmd) or 0
+        real = fetch.subprocess.run
+        fetch.subprocess.run = lambda cmd, *a, **k: seen.append(cmd) or SimpleNamespace(returncode=0, stderr=b"")
         try:
             j.piece(j.parts / "p0.mkv", 0, 10)
         finally:
-            fetch.subprocess.call = real
+            fetch.subprocess.run = real
         self.assertIn("-N", seen[0]); self.assertEqual(seen[0][seen[0].index("-N") + 1], "4")
         self.assertIn("j.conn", Path(whole.__file__).read_text("utf-8"))
 
@@ -552,7 +552,7 @@ class Hls(unittest.TestCase):
         fetch, calls = self.fetcher()
         t0 = hls.download(fetch, self.url("fmp4_v.m3u8"), dst, 13, 21, log=lambda *_: None)
         self.assertEqual(t0, 12)
-        self.assertEqual(calls[0], 1 + 5 - 2)                    # 播放列表 + 剩下的 3 片（共 5 片，已有 init 和 2 片）
+        self.assertEqual(calls[0], 1 + 5 - 2 + 1)                # 播放列表 + 剩下的 3 片（共 5 片，已有 init 和 2 片）+ 最后一片再下一次来比
         pk = stitch.video_packets(dst)
         self.assertAlmostEqual(pk[0][0], 12, delta=0.25)                  # B 帧让第一帧晚 2 帧（0.2 秒）
         self.assertGreaterEqual(pk[-1][0], 21)

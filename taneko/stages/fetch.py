@@ -276,7 +276,7 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
     k0 = max([t0] + [t - off(vids[0]) for t, key in pk if key and t - off(vids[0]) <= w0 + 0.05])   # 一片 HLS 里常有好几个关键帧
     # ffmpeg 从文件里最早的一包算起，常是声音，比画面早一点：不算准的话，结尾会漏掉一两帧
     zero = stitch.container_start(vids[0]) - off(vids[0])
-    # ffmpeg 按解码时间丢开头，它比显示时间早几帧（B 帧），所以多留一点，不然会丢掉这个关键帧
+    # ffmpeg 按解码时间丢开头，它比显示时间早几帧（B 帧），所以多留一点，不然会丢掉这个关键帧；结尾也多留两帧
     cut = max(k0 - max(0.3, 4 * stitch.frame_period(pk)), zero)
     # 下好的文件只有一部分字节，ffmpeg 会说“文件提前结束”，这是正常的，所以只显示致命错误
     ff = [shutil.which("ffmpeg") or "ffmpeg", "-nostdin", "-v", "fatal", "-y"]
@@ -292,7 +292,7 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
     else:
         cmd += ["-map", "0:v?", "-map", "0:a?"]      # 不要数据流和字幕：mkv 装不下
     skip = ["-ss", "%.3f" % (cut - zero)] if cut > zero else []
-    if subprocess.call(cmd + ["-c", "copy"] + skip + ["-t", "%.3f" % (w1 - cut), str(tmp)]) != 0:
+    if subprocess.call(cmd + ["-c", "copy"] + skip + ["-t", "%.3f" % (w1 - cut + 2 * stitch.frame_period(pk)), str(tmp)]) != 0:
         die("切出这一段失败。下好的文件在 %s，不会丢。" % j.parts)
     src = {"v": [t - off(vids[0]) for t, _ in pk], "a": [t - off(p) for p in (auds or vids)[:1] for t, _ in stitch.audio_packets(p)]}
     head = (stitch.video_packets(tmp) or stitch.audio_packets(tmp) or [(0, 0)])[0][0] + cut

@@ -193,7 +193,7 @@ class Hls(unittest.TestCase):
         rc, out, mkv = self.fetch("26-34")
         self.assertEqual(rc, 0, out)
         pk = stitch.video_packets(mkv)
-        self.assertAlmostEqual(pk[-1][0] - pk[0][0], 34 - 24, delta=0.5)
+        self.assertAlmostEqual(pk[-1][0] - pk[0][0], 34 - 24, delta=1.3)     # 结尾多留两帧，加上 B 帧的先后，会多出一秒左右；丢了关键帧会少 4 秒
 
     def test_segments_without_a_keyframe_do_not_lose_the_start(self):
         """分片不从关键帧开始时，起点前的画面解不出来：换分段下载，不能默默少几秒。"""

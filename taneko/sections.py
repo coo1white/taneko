@@ -145,17 +145,21 @@ def _download(j, plan: list, pending: list) -> None:
         die("还有 %d 片没下成功（第 %s 片）。已完成的不会丢，重跑同一条命令会接着补。" % (len(failed), "、".join(map(str, sorted(failed)))))
 
 
-def _own(j, zero: float):
-    """给 stitch.verify 用：空档是源视频自带的，还是没下到？把那几秒再下一次看看。空档很多时（例如录屏），只看最长的 3 处。"""
+def _own(j, plan: list, zero: float):
+    """给 stitch.verify 用：空档是源视频自带的，还是没下到？把那几秒再下一次看看。空档很多时（例如录屏），只看最长的 3 处。
+    没下到的，把那一片删掉，重跑就会重新下。"""
     seen, f = [], j.parts / "gap.mkv"
 
     def own(kind, a, b):
+        a, b = a + zero, min(a + 20, b) + zero
         if len(seen) < 3 and all(seen):
             f.unlink(missing_ok=True)
-            a, b = a + zero, min(a + 20, b) + zero
             rc = j.piece(f, max(a - 1, 0), b + 1)
             pk = stitch.video_packets(f) if rc in (0, LOST) and f.exists() else []
             seen.append(bool(pk) and not any(a + 0.03 < t < b - 0.03 for t, _ in (pk if kind == "v" else stitch.audio_packets(f))))
+        for p in plan if not all(seen) else []:
+            if p["a"] < b and a < p["b"]:       # 正好在接缝处时，不知道是哪一片缺的，两片都重下
+                p["file"].unlink(missing_ok=True)
         return all(seen)
     return own
 
@@ -184,10 +188,12 @@ def _finish(j, plan: list, seed: Path, use_seed: bool, expected: float) -> None:
     out, first, last = [stitch.video_packets(f) for f in (tmp, plan[0]["file"], plan[-1]["file"])]
     if not use_seed:
         expected = max(expected, plan[-1]["b"] - first[0][0])       # 关键帧隔得远时，开头会多出一截
-    ok, msg = stitch.verify(tmp, expected_s=expected, own=_own(j, last[-1][0] - out[-1][0] + out[0][0]))
+    ok, msg = stitch.verify(tmp, expected_s=expected, own=_own(j, plan, last[-1][0] - out[-1][0] + out[0][0]))
     print("拼接结果：" + msg)
     if not ok:
-        die("拼接结果没通过检查，已保留在 %s 和各分片，不会覆盖。可以加 --force 重新下载有问题的范围。" % tmp)
+        gone = sum(not p["file"].exists() for p in plan)
+        die("拼接结果没通过检查，已保留在 %s，不会覆盖。%s" % (tmp, "缺内容的 %d 片已删掉，重跑同一条命令会重新下这几片。" % gone if gone else
+                                                                "可以加 --force 重新下载。"))
     move(tmp, j.out)
     if not j.a.keep:
         shutil.rmtree(j.parts, ignore_errors=True)
@@ -224,6 +230,7 @@ def fetch(j, w0: float, w1: float) -> None:
     try:
         _finish(j, plan, seed, use_seed, w1 - w0)
     except Fail:                # 分片拼不上：下次 --force 要真的从头下。拼到一半被关掉不算，记号留着
-        mark.unlink(missing_ok=True)
+        if all(p["file"].exists() for p in plan):
+            mark.unlink(missing_ok=True)
         raise
     mark.unlink(missing_ok=True)
