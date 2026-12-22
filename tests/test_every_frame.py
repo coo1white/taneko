@@ -155,6 +155,26 @@ class EveryFrame(unittest.TestCase):
         self.assertIn("已完成 1 片，还要下 1 片", out)
         self.assertEqual(self.missing(self.w.projects / "p" / "p.mkv", "h.m3u8", 2.1, 22), [])
 
+    def test_half_a_piece_from_a_killed_run(self):
+        """强行停掉时留下的半片，只差两三秒时看着像下完了，拼不上：重跑一次后要能补上，不能每次都停在同一句。"""
+        self.encode("h", secs=30)
+        self.w.source, self.w.info = self.w.server.url + "h.m3u8", self.w.fmt("h.m3u8", acodec="aac")
+        self.w.taneko("init", "p", "https://x.test/v", "--browser", "none", "--section", "4-24")
+        again = "fetch", "p", "--sections", "--chunk", "10", "--keep"
+        self.assertEqual(self.w.taneko(*again)[0], 0)
+        d = self.w.projects / "p"
+        (d / "p.mkv").unlink()
+        (d / "_fetch.json").write_text((d / "_fetch.json").read_text("utf-8").replace("true", "false"), "utf-8")
+        half = d / "_parts" / "half.mkv"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-copyts", "-i", "p0_4-14.mkv", "-c", "copy", "-to", "12", half.name], check=True, cwd=half.parent)
+        half.replace(half.with_name("p0_4-14.mkv"))
+        rc, out = self.w.taneko(*again)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("没有下完整", out)
+        rc, out = self.w.taneko(*again)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.missing(d / "p.mkv", "h.m3u8", 4.1, 24), [])
+
     def test_a_hole_at_the_seam_replaces_both_pieces(self):
         d = self.w.dir
         plan = [{"a": a, "b": a + 5, "file": d / ("%d.mkv" % a)} for a in (0, 5, 10)]

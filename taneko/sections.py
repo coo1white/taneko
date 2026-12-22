@@ -189,7 +189,11 @@ def _finish(j, plan: list, seed: Path, use_seed: bool, expected: float) -> None:
     try:
         stitch.assemble(tmp, [p["file"] for p in plan], seed=seed if use_seed else None, workdir=j.parts)
     except RuntimeError as e:
-        die("拼接失败：%s\n分片都还在 %s，不会丢。%s" % (e, j.parts, "\n旧的半截文件可能不是这一段的。" + NO_SEED if use_seed
+        pk = [stitch.video_packets(p["file"]) or [(0, True)] for p in plan]
+        for p, x, y in zip(plan, pk, pk[1:]):
+            if x[-1][0] < y[0][0] - 0.1:        # 强行停掉时留下的半片：删掉，重跑才会重新下
+                p["file"].unlink()
+        die("拼接失败：%s\n其余的分片都还在 %s，不会丢。%s" % (e, j.parts, "\n旧的半截文件可能不是这一段的。" + NO_SEED if use_seed
                                                        else "重跑还是这样，就加 --force 重新下载。"))
     out, first, last = [stitch.video_packets(f) for f in (tmp, plan[0]["file"], plan[-1]["file"])]
     if not use_seed:

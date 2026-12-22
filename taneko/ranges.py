@@ -161,16 +161,10 @@ def _cue_points(b, start, end, seg, scale):
     for e, p, n in _children(b, start, end):
         if e != 0xBB:                                                # CuePoint
             continue
-        t = pos = None
-        for e2, p2, n2 in _children(b, p, p + n):
-            if e2 == 0xB3:
-                t = _uint(b, p2, n2)
-            elif e2 == 0xB7:
-                for e3, p3, n3 in _children(b, p2, p2 + n2):
-                    if e3 == 0xF1:
-                        pos = _uint(b, p3, n3)
-        if t is not None and pos is not None and (not out or seg + pos > out[-1][1]):
-            out.append((t * scale / 1e9, seg + pos))
+        t = [_uint(b, p2, n2) for e2, p2, n2 in _children(b, p, p + n) if e2 == 0xB3]
+        pos = [_uint(b, p3, n3) for e2, p2, n2 in _children(b, p, p + n) if e2 == 0xB7 for e3, p3, n3 in _children(b, p2, p2 + n2) if e3 == 0xF1]
+        if t and pos and (not out or seg + pos[-1] > out[-1][1]):
+            out.append((t[-1] * scale / 1e9, seg + pos[-1]))
     return out
 
 
