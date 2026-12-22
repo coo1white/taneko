@@ -8,6 +8,7 @@
         rc, out = w.taneko("run", "p")               # 真的起一个 taneko 进程
 """
 import atexit
+import hashlib
 import http.server
 import json
 import os
@@ -195,12 +196,17 @@ class World:
     # ---------- 素材 ----------
     def make(self, name: str, secs: int, audio=False, gop=2):
         """做测试视频（.mp4 带 sidx，.webm 带 Cues，.m3u8 是 HLS）；audio=True 时只有声音（.m4a / .webm）。"""
-        made = MADE / ("%s %s %s %s" % (name, secs, audio, gop))
-        if not (made / name).exists():      # 做一次要一两秒：同样的素材只做一次，之后复制
-            made.mkdir(parents=True, exist_ok=True)
-            self._make(made / name, secs, audio, gop)
-        shutil.copytree(made, self.files, dirs_exist_ok=True)
+        self.once((name, secs, audio, gop), lambda d: self._make(d / name, secs, audio, gop))
         return self.files / name
+
+    def once(self, key, make):
+        """素材做一次要一两秒：key 一样的只做一次（make(文件夹) 往里写文件），之后都复制到 files/。"""
+        made = MADE / hashlib.md5(repr(key).encode()).hexdigest()
+        if not made.exists():
+            tmp = Path(tempfile.mkdtemp(dir=MADE))
+            make(tmp)
+            tmp.rename(made)        # 做到一半失败的不会被当成做好了
+        shutil.copytree(made, self.files, dirs_exist_ok=True)
 
     @staticmethod
     def _make(out: Path, secs: int, audio: bool, gop: int) -> None:

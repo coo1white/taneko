@@ -39,8 +39,8 @@ class Hls(unittest.TestCase):
                               "-c:a", "aac", "-f", "hls", "-hls_time", str(seg), "-hls_playlist_type", "vod", "-hls_segment_type", kind]
         if kind == "fmp4":
             cmd += ["-hls_fmp4_init_filename", name + "_init.mp4"]
-        subprocess.run(cmd + ["-hls_segment_filename", name + "_%03d." + ("m4s" if kind == "fmp4" else "ts"), name + ".m3u8"],
-                       check=True, cwd=self.w.files)
+        cmd += ["-hls_segment_filename", name + "_%03d." + ("m4s" if kind == "fmp4" else "ts"), name + ".m3u8"]
+        self.w.once(cmd, lambda d: subprocess.run(cmd, check=True, cwd=d))
         return (self.w.files / (name + ".m3u8")).read_text("utf-8")
 
     def write(self, text):
