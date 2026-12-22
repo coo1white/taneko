@@ -186,6 +186,7 @@ class Flow(unittest.TestCase):
         make_video(d / "g.mkv", 10)
         self.assertTrue(flow.STAGES["fetch"].done(d, project.load_meta(d)))
         (d / "_parts").mkdir()
+        (d / "_fetch.json").unlink()        # 旧版本留下的、没下完的项目：没有记录
         self.assertFalse(flow.STAGES["fetch"].done(d, project.load_meta(d)))
 
 class Init(unittest.TestCase):

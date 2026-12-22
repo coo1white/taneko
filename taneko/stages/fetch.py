@@ -10,6 +10,7 @@
   旧的“半截文件”（<name>.mkv 比应有的短）会被当作种子接着用，不用从头来。
 “下载完整”只有一个标准：stitch.duration_ok。
 """
+import contextlib
 import glob
 import itertools
 import json
@@ -48,6 +49,10 @@ def _record(d: Path) -> dict:
         return {}
 
 
+def _save(d: Path, want: dict, ok: bool) -> None:
+    (d / "_fetch.json").write_text(json.dumps({"want": want, "finished": ok}), "utf-8")
+
+
 def _whole_ok(v: Path, r: dict) -> bool:
     """整条不比时长，只看：能读出时长（被强行停掉的半个 mkv 读不出）；上次没下完时，旁边没有 yt-dlp 换封装用的原文件
     （换到一半按 Ctrl+C，ffmpeg 会把半个 mkv 收尾写好，光看它看不出来）。"""
@@ -57,12 +62,16 @@ def _whole_ok(v: Path, r: dict) -> bool:
 
 def done(d: Path, meta: dict) -> bool:
     v, exp, r = video_path(d, meta), expected_duration(meta), _record(d)
-    if not v.exists() or (r and r.get("want") != _want(meta)):     # 下完后改了网址或范围
+    if not v.exists() or (r and (r.get("want") != _want(meta) or not r.get("finished"))):   # 改了网址或范围；没下完或没通过检查
         return False
-    if exp is not None and (d / "_parts").exists() and not r.get("finished"):   # --keep 下完后 _parts 也在
+    if exp is not None and (d / "_parts").exists() and not r:
         return False
     _need_tools()
-    return _whole_ok(v, r) if exp is None else stitch.duration_ok(stitch.video_duration(v), exp)
+    ok = _whole_ok(v, r) if exp is None else stitch.duration_ok(stitch.video_duration(v), exp)
+    if ok and not r:        # 旧版本下好的：从现在起记住是哪一段，以后改了才看得出来
+        with contextlib.suppress(OSError):
+            _save(d, _want(meta), True)
+    return ok
 
 
 CONNECTIONS_HELP = "一个文件同时开几条连接（默认 1，或 meta.json 的 fetch.connections）；建议 4，开太多容易被限速或 403"
@@ -269,7 +278,6 @@ def cmd_fetch(a) -> None:
     _need_tools()
     j = _Job(a)
     r, rec = _record(j.d), j.d / "_fetch.json"
-    save = lambda ok: rec.write_text(json.dumps({"want": j.want, "finished": ok}), "utf-8")  # noqa: E731
     again = a.force and j.want["range"] is None and j.out.exists()
     if again or (r and r.get("want") != j.want):    # 旧的都不能接着用（yt-dlp 只按文件名续传，会把两个视频接在一起）
         old = [f for f in j.d.glob(glob.escape(j.name) + ".*") if f.suffix not in (".json", ".txt")]
@@ -278,10 +286,10 @@ def cmd_fetch(a) -> None:
             _set_aside(j, old, "重新下载" if again else "网址或范围改过了，以前下的是另一段")
     elif j.want["range"] is None and j.out.exists() and not _whole_ok(j.out, r):    # 留着的话，yt-dlp 会说已经下过
         _set_aside(j, [j.out], "%s 没写完或打不开" % j.out.name)
-    if a.force or r.get("want") != j.want:
-        save(False)
+    if a.force or r.get("want") != j.want or not j.out.exists():
+        _save(j.d, j.want, False)
     _fetch(j, a)
-    save(True)
+    _save(j.d, j.want, True)
 
 
 def _fetch(j: _Job, a) -> None:
