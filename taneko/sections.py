@@ -168,10 +168,11 @@ def fetch(j, w0: float, w1: float) -> None:
             p["file"].unlink(missing_ok=True)
             pending.append(p)
     print("共 %d 片，已完成 %d 片，还要下 %d 片" % (len(plan), len(plan) - len(pending), len(pending)))
-    if pending and len(pending) == len(plan):
+    if plan[0] in pending:
         k = _probe(j, plan[0]["a"])
         if not use_seed and k < plan[0]["a"]:
-            plan[0]["a"] = k        # 第一片从关键帧开始下：音频也从这里开始，开头不会没声音
+            # 第一片从关键帧开始下：音频也从这里开始，开头不会没声音。多加 0.25 秒，不然 ffmpeg 常会跳到再前一个关键帧
+            plan[0]["a"] = min(plan[0]["a"], k + 0.25)
     if pending:
         _download(j, plan, pending)
     mark.unlink(missing_ok=True)

@@ -100,6 +100,24 @@ class Chunk(Case, unittest.TestCase):
         end = stitch.video_packets(next(self.parts.glob("p0*.mkv")))[-1][0]
         self.assertAlmostEqual(end, 20.9, delta=0.35)
 
+    def test_sound_starts_with_the_picture(self):
+        """视频和声音是两个文件（网站通常这样）时，开头不能有几秒没声音。"""
+        for name in ("v.mp4", "v.mkv"):
+            self.world("11-30")
+            self.w.source, sound = self.w.files / name, self.w.files / "a.m4a"
+            for f, s in ((self.w.source, "v"), (sound, "a")):
+                subprocess.run(FF + ["-i", str(SRC), "-map", "0:" + s, "-c", "copy", str(f)], check=True)
+            self.w.extra = {"audio": [str(sound)]}
+            self.w.source, _ = self.shift(self.w.source, 0.4), sound      # 关键帧不在整秒上
+            self.fetch()
+            v, a = stitch.video_packets(self.out)[0][0], stitch.audio_packets(self.out)[0][0]
+            self.assertLess(a - v, 0.3, name)
+
+    def shift(self, f, secs):
+        out = f.with_name("s_" + f.name)
+        subprocess.run(FF + ["-itsoffset", str(secs), "-i", str(f), "-c", "copy", str(out)], check=True)
+        return out
+
 
 class Stop(Case, unittest.TestCase):
     @unittest.skipUnless(os.name == "posix", "Windows 上没法只给子进程组发 Ctrl+C")
