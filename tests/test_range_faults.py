@@ -1,4 +1,5 @@
 """按索引下载遇到不听话的服务器、坏索引、写了一半的文件时：要么下对，要么说清楚，不能留下坏视频（ranges.py）。"""
+import json
 import os
 import random
 import socketserver
@@ -129,6 +130,34 @@ class Broken(Case, unittest.TestCase):
             return ("HTTP/1.1 206 X\r\nTransfer-Encoding: chunked\r\nContent-Range: bytes %d-%d/%d\r\n\r\n9c40\r\n"
                     % (a, b, len(DATA))).encode() + DATA[a:a + 500]
         self.check_good(answer)
+
+
+class Resume(Case, unittest.TestCase):
+    """接着上次下。"""
+
+    def leave(self, state, part=WANT[:90_000]):
+        self.part.write_bytes(part)
+        self.dst.with_name("v.mp4.json").write_text(state, "utf-8")
+
+    def test_state_file_is_damaged(self):
+        whole = json.dumps({"size": len(DATA), "init": INIT, "lo": LO, "hi": HI})
+        for state in ("", whole[:20], "[]", "\0" * 40, whole.replace("300000", "300001")):
+            with self.subTest(state):
+                self.leave(state, b"x" * 90_000)       # 说不清是哪来的 .part：不能接着用
+                self.check_good(lambda n, a, b: good(a, b))
+        self.leave(whole)
+        self.asked.clear()
+        self.check_good(lambda n, a, b: good(a, b))
+        self.assertEqual(self.asked[0][0], LO + 89_000)
+
+    @unittest.skipUnless(os.name == "posix", "用 POSIX 的文件大小上限来模拟硬盘满")
+    def test_disk_full_for_a_moment(self):
+        import resource
+        old = resource.getrlimit(resource.RLIMIT_FSIZE)
+        self.addCleanup(resource.setrlimit, resource.RLIMIT_FSIZE, old)
+        with mock.patch("time.sleep", lambda s: resource.setrlimit(resource.RLIMIT_FSIZE, old)):   # 等的时候腾出了地方
+            resource.setrlimit(resource.RLIMIT_FSIZE, (70_001, old[1]))
+            self.check_good(lambda n, a, b: good(a, b))
 
 
 if __name__ == "__main__":

@@ -211,8 +211,7 @@ def download(get, dst: Path, init: int, lo: int, hi: int, size: int, log=print, 
             tick(got[0], got[1])
 
     def once(*_):       # 每次（包括重试）都从文件里已有的字节接着要
-        f.flush()
-        have = got[0]
+        got[0] = have = f.seek(0, 2)   # 以文件里真有的为准：硬盘满时一块可能只写进去一半
         a = got[0] if got[0] < init else lo + got[0] - init
         try:
             get(a, min(a + chunk - 1, init - 1 if got[0] < init else hi), sink)
