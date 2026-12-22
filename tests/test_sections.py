@@ -120,7 +120,7 @@ class Chunk(Case, unittest.TestCase):
 class Stop(Case, unittest.TestCase):
     @unittest.skipUnless(os.name == "posix", "Windows 上没法只给子进程组发 Ctrl+C")
     def test_ctrl_c_stops_now(self):
-        for n in range(30 if sys.platform == "darwin" else 1):      # 临时：找 macOS 上偶尔卡住的原因，找到就去掉
+        for n in range(30 if sys.platform == "darwin" else 1):      # macOS 上曾经约 40 次卡住 1 次，再也停不下来
             with self.subTest(n):
                 self.once()
 

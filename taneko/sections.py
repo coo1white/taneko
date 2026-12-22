@@ -117,7 +117,7 @@ def _probe(j, a0: float) -> float:
 
 def _download(j, plan: list, pending: list) -> None:
     """下载缺的片；每片失败自动重试，还失败就停下，已完成的不会丢。"""
-    lock, failed, stop = threading.Lock(), [], threading.Event()
+    lock, failed, stop, over = threading.Lock(), [], threading.Event(), []
 
     def work(p):
         if stop.is_set():
@@ -142,15 +142,15 @@ def _download(j, plan: list, pending: list) -> None:
                 break
         failed.append(p["i"])
 
-    from concurrent.futures import ThreadPoolExecutor, wait
+    from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=max(1, j.a.jobs)) as ex:
-        jobs = [ex.submit(work, p) for p in pending]
+        [ex.submit(work, p).add_done_callback(over.append) for p in pending]
         try:
-            while wait(jobs, 0.5).not_done:     # 隔一会儿醒一次：Windows 上一直等着会收不到 Ctrl+C
-                pass
+            # 等到都下完。不用 futures.wait：Mac 上 Ctrl+C 正好打断它时，它手里的锁不会放开，就再也停不下来。也不写成 while：正好在跳回去时打断，finally 会被漏掉
+            any(len(over) == len(pending) or time.sleep(0.2) for _ in iter(int, 1))
         finally:
             stop.set()
-        [f.result() for f in jobs]
+        [f.result() for f in over]
     if failed:
         die("还有 %d 片没下成功（第 %s 片）。已完成的不会丢，重跑同一条命令会接着补。" % (len(failed), "、".join(map(str, sorted(failed)))))
 
