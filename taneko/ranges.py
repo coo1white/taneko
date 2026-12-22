@@ -130,6 +130,8 @@ def webm_index(head: bytes, more):
                 if e == 0x2AD7B1:
                     scale = _uint(head, p, n)
         elif eid == 0x1C53BB6B:                                      # Cues
+            if size > 16 * HEAD:
+                raise NoIndex("WebM 的索引大得不对劲")
             cues = (d, size)
             if d + size + 16 > len(head):
                 head += more(len(head), d + size + 15)
@@ -161,23 +163,29 @@ def _cue_points(b, start, end, seg, scale):
 
 def index(ext: str, get):
     """返回 (文件头长度, [(秒, 字节位置)])。"""
+    def read(a, b):
+        return _retry(get, a, b, 3)
     try:
-        head = _retry(get, 0, HEAD - 1, 3)
+        head = read(0, HEAD - 1)
+        init, frags = mp4_index(head) if ext in ("m4a", "mp4") else webm_index(head, read) if ext == "webm" else (0, [])
     except Refused:
         raise
     except OSError as e:
         raise NoIndex("读不到文件开头：%s" % e)
-    try:
-        init, frags = mp4_index(head) if ext in ("m4a", "mp4") else webm_index(head, get) if ext == "webm" else (0, [])
-    except (struct.error, IndexError) as e:
+    except (struct.error, IndexError, ArithmeticError) as e:   # ArithmeticError：时间单位是 0、数大得离谱
         raise NoIndex("索引读不懂：%s" % e)
     if len(frags) < 2:
         raise NoIndex("%s 格式没有可用的索引" % ext)
+    (t0, first), (t1, last) = frags[0], frags[-1]
+    if frags != sorted(frags) or t0 == t1 or not init <= first < last < (getattr(get, "total", None) or last + 1):
+        raise NoIndex("索引和文件对不上")
     return init, frags
 
 
 def pick(frags, size: int, a: float, b: float):
     """覆盖 [a, b] 的字节范围：(起点秒, 第一个字节, 最后一个字节)。"""
+    if frags[0][0] >= b:
+        raise NoIndex("索引里没有这段时间")
     lo = max([x for x, f in enumerate(frags) if f[0] <= a] or [0])
     after = [x for x, f in enumerate(frags) if f[0] >= b]
     hi = frags[after[0]][1] - 1 if after else size - 1

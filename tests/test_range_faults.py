@@ -3,6 +3,7 @@ import json
 import os
 import random
 import socketserver
+import struct
 import sys
 import tempfile
 import threading
@@ -158,6 +159,90 @@ class Resume(Case, unittest.TestCase):
         with mock.patch("time.sleep", lambda s: resource.setrlimit(resource.RLIMIT_FSIZE, old)):   # 等的时候腾出了地方
             resource.setrlimit(resource.RLIMIT_FSIZE, (70_001, old[1]))
             self.check_good(lambda n, a, b: good(a, b))
+
+
+def sidx(count=3, scale=1000, first=0, sizes=(1000, 1000, 1000), dur=5000, start=0):
+    body = struct.pack(">IIIIIHH", 0, 1, scale, start, first, 0, count) + b"".join(struct.pack(">III", s, dur, 0) for s in sizes)
+    return struct.pack(">I4s", 16, b"moov") + b"\0" * 8 + struct.pack(">I4s", 8 + len(body), b"sidx") + body
+
+
+def el(eid, body, size=None):
+    """一个 WebM 元素；size：谎报的长度。"""
+    return bytes.fromhex(eid) + ((1 << 56) | (len(body) if size is None else size)).to_bytes(8, "big") + body
+
+
+def webm(points=((0, 5000), (5, 6000), (9, 7000)), scale=b"\x0f\x42\x40", cues_size=None, pad=0):
+    cues = b"".join(el("bb", el("b3", t if isinstance(t, bytes) else (t * 1000).to_bytes(3, "big"))
+                       + el("b7", el("f1", p.to_bytes(4, "big")))) for t, p in points)
+    return el("1a45dfa3", b"") + el("18538067", el("1549a966", el("2ad7b1", scale)) + el("ec", b"\0" * pad)
+                                    + el("1c53bb6b", cues, cues_size) + el("1f43b675", b"\0" * 9000))
+
+
+class BadIndex(Case, unittest.TestCase):
+    """索引坏了：说“不能按索引下载”（改用分段下载），不露出 Python 报错，也不照着坏索引下。"""
+
+    def index(self, ext, data):
+        return ranges.index(ext, self.serve(lambda n, a, b: good(a, b, data)))
+
+    def test_good_ones_are_read(self):
+        self.assertEqual(self.index("mp4", sidx() + b"\0" * 3000)[1][1], (5.0, len(sidx()) + 1000))
+        self.assertEqual([t for t, _ in self.index("webm", webm())[1]], [0, 5, 9])
+
+    def test_bad_ones(self):
+        tail = b"\0" * 3000
+        for name, ext, data in (
+                ("时间单位是 0", "mp4", sidx(scale=0) + tail),
+                ("个数比实际多", "mp4", sidx(count=60000)),
+                ("位置超出文件", "mp4", sidx(first=900_000) + tail),
+                ("片段大小是 0", "mp4", sidx(sizes=(0, 0, 0)) + tail),
+                ("时间不往前走", "mp4", sidx(dur=0) + tail),
+                ("时间大得离谱", "webm", webm(((0, 5000), (b"\xff" * 200, 6000)))),
+                ("时间单位是 0", "webm", webm(scale=b"\0")),
+                ("位置超出文件", "webm", webm(((0, 5000), (5, 900_000)))),
+                ("不是视频", "mp4", b"<html>" * 9), ("不是视频", "webm", b"<html>" * 9), ("空文件", "webm", b"\0" * 5)):
+            with self.subTest("%s %s" % (ext, name)), self.assertRaises(ranges.NoIndex):
+                self.index(ext, data)
+
+    def test_server_without_ranges(self):
+        with self.assertRaises(ranges.NoIndex):
+            ranges.index("mp4", self.serve(lambda n, a, b: reply(200, sidx() + b"\0" * 3000)))
+
+    def test_random_damage(self):
+        rnd = random.Random(2)
+        for ext, data in (("mp4", sidx() + b"\0" * 3000), ("webm", webm())):
+            for _ in range(3000):
+                bad = bytearray(data)
+                for _ in range(rnd.randint(1, 4)):
+                    bad[rnd.randrange(230)] = rnd.randrange(256)
+                bad = bytes(bad)
+
+                def get(a, b, sink=None):
+                    self.assertLess(b - a, 32 * 2**20)
+                    return bad[a:b + 1]
+                get.total = len(bad)
+                try:
+                    init, frags = ranges.index(ext, get)
+                except ranges.NoIndex:
+                    continue
+                self.assertTrue(init <= frags[0][1] < frags[-1][1] < len(bad))
+
+    def test_huge_index_is_not_loaded(self):
+        with self.assertRaises(ranges.NoIndex):
+            self.index("webm", webm(cues_size=2**40))
+        self.assertEqual(len(self.asked), 1)
+
+    def test_break_while_reading_the_rest_of_the_index(self):
+        data = webm(tuple((i, 2_000_000 + i) for i in range(2000)), pad=2**20 - 30_000) + b"\0" * 2_000_000
+        get = self.serve(lambda n, a, b: good(a, b, data)[:200] if n == 2 else good(a, b, data))
+        self.assertEqual(len(ranges.index("webm", get)[1]), 2000)
+        self.asked.clear()
+        get = self.serve(lambda n, a, b: good(a, b, data)[:200] if n > 1 else good(a, b, data))
+        with self.assertRaises(ranges.NoIndex):
+            ranges.index("webm", get)
+
+    def test_index_starts_after_the_section(self):
+        with self.assertRaises(ranges.NoIndex):
+            ranges.pick([(1000.0, 500), (1005.0, 900)], 2000, 10, 20)
 
 
 if __name__ == "__main__":
