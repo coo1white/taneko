@@ -42,6 +42,15 @@ class Broken(unittest.TestCase):
             self.assertIn("0:16 换了编码", out)
         self.assertFalse([c for c in self.w.calls() if "--download-sections" in c], "下之前就该停下")
 
+    def test_same_header_at_another_address(self):
+        """有的网站每段节目换一个文件头地址，内容一样：没有换编码，要照常下。"""
+        a = self.encode("x", kind="fmp4").split("#EXTINF")
+        name = a[0].split('URI="')[1].split('"')[0]
+        (self.w.files / "again.mp4").write_bytes((self.w.files / name).read_bytes())
+        self.write("#EXTINF".join(a[:6]) + '#EXT-X-DISCONTINUITY\n#EXT-X-MAP:URI="again.mp4"\n#EXTINF' + "#EXTINF".join(a[6:]))
+        rc, out, errors = self.fetch("4-26")
+        self.assertEqual((rc, errors), (0, ""), out)
+
     def test_parts_on_either_side_work(self):
         self.switched()
         for section in ("4-16", "16-28"):       # 照提示的做法，两边各下一段

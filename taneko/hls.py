@@ -35,7 +35,7 @@ def opener(headers=None, timeout=60):
     return fetch
 
 
-def playlist(text: str, base: str, a: float = 0.0, b: float = float("inf"), near: float = 0.0):
+def playlist(text: str, base: str, a: float = 0.0, b: float = float("inf"), near: float = 0.0, read=None):
     """解析媒体播放列表，返回 (覆盖 [a, b] 秒的分片用的 init 地址或 None, [(开始秒, 时长秒, 地址)])。
     不支持的抛 NoIndex：直播（没有 ENDLIST）、分片按字节范围存放、覆盖 [a, b] 的分片加密了。
     [a, b] 中途换了 init（编码变了）就停下：ffmpeg 只用第一个，分段下载、整条下载也接不好，后面的画面是坏的。
@@ -61,6 +61,8 @@ def playlist(text: str, base: str, a: float = 0.0, b: float = float("inf"), near
                 raise NoIndex("播放列表没写清每一片的时长")
             if t + dur > a + 0.001 and t < b - 0.001:       # 只管要下的分片。每片的时长加起来有一点误差
                 why = "分片加密了" if key else why
+                if read and used and init and used[-1] and init[0] != used[-1][0] and read(init[0]) == read(used[-1][0]):
+                    init = used[-1]     # 只换了地址，内容一样：没有换编码
                 if used and init != used[-1] and b - t < near:
                     break
                 if used and init != used[-1] and t - a < near:
@@ -81,8 +83,9 @@ def playlist(text: str, base: str, a: float = 0.0, b: float = float("inf"), near
 
 def load(fetch, url: str, a: float, b: float, retries: int = 3, near: float = 0.0):
     """下载并解析播放列表，见 playlist。"""
-    text = _retry(lambda *_: fetch(url), 0, 0, retries).decode("utf-8", "replace")
-    return playlist(text, getattr(fetch, "url", url), a, b, near)
+    read = lambda u: _retry(lambda *_: fetch(u), 0, 0, retries)  # noqa: E731
+    text = read(url).decode("utf-8", "replace")
+    return playlist(text, getattr(fetch, "url", url), a, b, near, read)
 
 
 def pick(segs: list, a: float, b: float) -> list:
