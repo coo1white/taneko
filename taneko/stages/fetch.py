@@ -332,6 +332,8 @@ def _locked(j: _Job, a) -> None:
     elif a.force and j.parts.exists() and (r.get("finished") is not False or
                                            (j.parts / "_out.mkv").exists() and not (j.parts / "force").exists()):
         _set_aside(j, [j.parts], "重新下载")     # 上次 --keep 留下的，或没通过检查的；上次没下完的 --force 接着下
+    elif r.get("finished") is False and any(j.parts.glob("force*")):
+        a.force = True      # 上次的 --force 没下完：原来的成品还在，接着下
     if a.force or r.get("want") != j.want or not j.out.exists():
         _save(j.d, j.want, False)
     _fetch(j, a)
@@ -345,6 +347,9 @@ def _fetch(j: _Job, a) -> None:
     if not a.sections and not (j.parts / "seed.mkv").exists():
         if j.out.exists() and not a.force and stitch.duration_ok(stitch.video_duration(j.out) or 0.0, w1 - w0):
             return print("%s 已经存在且完整：%s" % (j.out.name, stitch.verify(j.out, expected_s=w1 - w0)[1]))
+        if a.force:
+            j.parts.mkdir(exist_ok=True)
+            (j.parts / "force_index").touch()   # 记号，和 sections.py 的 force 分开：那边靠它判断旧分片能不能用
         try:
             return _fetch_ranges(j, w0, w1)
         except ranges.NoIndex as e:
