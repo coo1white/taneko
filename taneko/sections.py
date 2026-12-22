@@ -151,6 +151,18 @@ def _own(j, zero: float):
     return own
 
 
+def _same_kind(plan: list, new: Path, seed) -> None:
+    """各片（和旧的半截文件）的画质要和刚下的 new 一样，不然拼出来前后不是一种画面，检查时间戳也看不出来。"""
+    now = stitch.kind(new)
+    old = [p["file"] for p in plan if stitch.kind(p["file"]) != now]
+    for f in old:
+        f.unlink()
+    if old:
+        die("有 %d 片的画质不一样（换过登录信息，或者网站给的格式变了），已删掉。重跑同一条命令会重新下这几片。" % len(old))
+    if seed and stitch.kind(seed) != now:
+        die("旧的半截文件和现在下的画质不一样，接不上。在 meta.json 的 \"fetch\" 里用 \"format\" 写旧文件的画质；或者" + NO_SEED)
+
+
 def _finish(j, plan: list, seed: Path, use_seed: bool, expected: float) -> None:
     """拼接、检查，通过了才替换成品并清理分片。"""
     print("全部下完，开始拼接……")
@@ -199,6 +211,7 @@ def fetch(j, w0: float, w1: float) -> None:
             plan[0]["a"] = min(plan[0]["a"], k + 0.25)
     if pending:
         _download(j, plan, pending)
+    _same_kind(plan, (pending or plan)[-1]["file"], seed if use_seed else None)
     try:
         _finish(j, plan, seed, use_seed, w1 - w0)
     except Fail:                # 分片拼不上：下次 --force 要真的从头下。拼到一半被关掉不算，记号留着

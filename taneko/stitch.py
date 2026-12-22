@@ -66,6 +66,13 @@ def video_duration(path: Path):
         return 0.0
 
 
+def kind(path) -> dict:
+    """画面的编码和大小、声音的编码和采样率。不一样的不能直接拼在一起。"""
+    r = subprocess.run([_ff("ffprobe"), "-v", "error", "-show_entries", "stream=codec_name,codec_type,width,height,sample_rate,channels",
+                        "-of", "csv=p=0", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return {t: next((x for x in r.stdout.split() if ",%s," % t in x), "") for t in ("video", "audio")}
+
+
 def frame_period(pk) -> float:
     ts = [p for p, _ in pk]
     d = [b - a for a, b in zip(ts, ts[1:]) if b - a > 1e-6]

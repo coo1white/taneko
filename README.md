@@ -131,6 +131,9 @@ taneko run game3
 **下完后想换一段，或者换个网址？**
 改 `meta.json`，再跑 `run`。Taneko 会重新下，以前下好的移到项目文件夹的 `_old1` 里，不要了可以自己删；想换回去，就把 `_old1` 里的文件全部移回来，再把 `meta.json` 改回去。
 
+**下到一半想换画质？**
+改 `meta.json` 里 `"fetch"` 的 `"format"`，再跑 `run`：以前下的一半接不上，会移到 `_old1`，从头下新的画质。已经下完的不会自动换，用 `taneko fetch game3 --force` 重新下。
+
 **不用 Firefox？**
 建项目时加 `--browser chrome`。写 `--browser none` 表示不读浏览器的登录信息。
 
