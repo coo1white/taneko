@@ -50,6 +50,18 @@ class EveryFrame(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.missing(self.w.projects / "p" / "p.mkv", "v.mp4", 0, 14.8, "a"), [])
 
+    def test_sound_in_its_own_playlist_at_the_seams(self):
+        """画面和声音各是一个播放列表：后一片的声音常比前一片的结尾晚几包才开始，接缝处不能空几十毫秒。"""
+        self.encode("h", secs=30, av="v")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=seed=1:amplitude=0.3:sample_rate=44100", "-t", "30", "-c:a", "aac",
+                        "-hls_time", "2", "-hls_playlist_type", "vod", "a.m3u8"], check=True, cwd=self.w.files)
+        self.w.source, self.w.extra = self.w.server.url + "h.m3u8", {"audio": [self.w.server.url + "a.m3u8"]}
+        self.w.info = {"requested_formats": [self.w.fmt("h.m3u8"), self.w.fmt("a.m3u8", vcodec="none", acodec="aac")]}
+        self.w.taneko("init", "p", "https://x.test/v", "--browser", "none", "--section", "3.3-25.4")
+        rc, out = self.w.taneko("fetch", "p", "--sections", "--chunk", "5")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.missing(self.w.projects / "p" / "p.mkv", "a.m3u8", 3.4, 25.3, "a"), [])
+
     def test_a_lost_segment_is_downloaded_again(self):
         """分段下载 HLS 时，有一片服务器没给，或只给了一半：ffmpeg 会跳过去，还说成功。丢的是第一片的话，整段时间会错开几秒，检查也看不出来；丢的是中间的，重跑多少次都过不了。"""
         self.encode("h", secs=20, extra=["-bf", "0"])

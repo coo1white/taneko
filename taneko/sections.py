@@ -121,7 +121,7 @@ def _download(j, plan: list, pending: list) -> None:
             t0, before = time.time(), msg
             with lock:
                 print("[%d/%d] 第 %d 片 %s → %s（第 %d 次尝试）" % (p["i"] + 1, len(plan), p["i"], s2t(p["a"]), s2t(p["b"]), attempt))
-            was, (rc, lost) = lost, j.piece(p["file"], p["a"], p["b"])
+            was, (rc, lost) = lost, j.piece(p["file"], p["a"], p["b"] + 0.3 * (not p["last"]))     # 多要一点：后一片的声音常晚几包才开始
             ok, msg = _verify_piece(p["file"], p["a"], p["b"], p["last"]) if rc == 0 else (False, "退出码 %s" % rc)
             if ok and lost and lost != was:     # 连着两次缺的一模一样，才算网站上就没有。缺的是第一小段时，时间会整个错开，检查看不出来
                 ok, msg = False, "中间有一小段服务器没给"
