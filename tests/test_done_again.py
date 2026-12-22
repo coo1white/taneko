@@ -1,25 +1,22 @@
-"""“做完了吗”的复查：没通过检查的、重下时停在半路的，都不能算做完；--force 真的重新下。"""
+"""“做完了吗”的复查：没检查过的、重下时停在半路的，都不能算做完；--force 真的重新下。"""
 import json
 import subprocess
 import unittest
 
 import test_done
-from test_done import fetch, stitch
 
 
 class Again(test_done.Base, unittest.TestCase):
-    def test_failed_check_is_not_done(self):
-        """整条下完但没通过检查（中间缺 5 秒）：再跑一次也不能说已完成。"""
+    def test_not_checked_yet_is_not_done(self):
+        """文件在，但上次没走到检查那一步：不能算已完成，再跑一次会补上检查。"""
         self.init()
-        bad = self.w.files / "bad.mkv"
-        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(self.w.source), "-vf", "select='lt(t,8)+gt(t,13)'",
-                        "-fps_mode", "vfr", str(bad)], check=True)
-        self.w.source = bad
-        for _ in range(2):
-            rc, out = self.w.taneko("run", "p")
-            self.assertEqual(rc, 1, out)
-            self.assertIn("断档", out)
+        self.w.extra = {"rc": 1}
+        self.assertEqual(self.w.taneko("run", "p")[0], 1)
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(self.w.source), "-c", "copy", str(self.out)], check=True)
         self.assertEqual(self.state(), "next")
+        self.w.extra = {}
+        self.assertIn("检查结果", self.ok("run", "p"))
+        self.assertEqual(self.state(), "done")
 
     def test_deleted_then_stopped_halfway(self):
         """下完后删掉成品重下，停在换封装时：记录不能还写着“下完了”。"""

@@ -134,7 +134,7 @@ def _fetch_whole(j: _Job) -> None:
     print("下载整条视频，格式 %s（断了重跑同一条命令，会接着下）" % j.fmt, flush=True)
     print("正在取视频地址（有时要等十几秒）……", flush=True)
     p = subprocess.Popen(j.ytdlp + ["-q", "--no-warnings", "--progress", "--newline"] + j.cookies + j.conn + [
-        "-f", j.fmt, "--merge-output-format", "mkv", "--remux-video", "mkv", "--no-simulate",
+        "-f", j.fmt, "--merge-output-format", "mkv", "--remux-video", "mkv", "--no-simulate", "--abort-on-unavailable-fragments",
         "-O", "before_dl:SIZES %(requested_formats.:.filesize)j %(filesize,filesize_approx)j",
         "--progress-template", "download:GOT %(progress.downloaded_bytes)s %(info.format_id)s",
         "-P", str(j.d), "-o", j.name + ".%(ext)s", j.url], stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
@@ -142,7 +142,7 @@ def _fetch_whole(j: _Job) -> None:
     rc = p.wait() or rc
     if rc != 0 or not j.out.exists():
         die("下载没有完成（退出码 %s）。重跑同一条命令会接着下。" % rc)
-    ok, msg = stitch.verify(j.out)
+    ok, msg = stitch.verify(j.out, need_video=False, own=lambda *_: True)    # 缺了片 yt-dlp 会报错，所以还有空档就是源视频自带的
     print("检查结果：" + msg)
     if not ok:
         die("%s 没通过检查：%s。删掉它再重跑 fetch。" % (j.out.name, msg))
@@ -268,7 +268,9 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
     skip = ["-ss", "%.3f" % (cut - t0)] if cut > t0 else []
     if subprocess.call(cmd + ["-c", "copy"] + skip + ["-t", "%.3f" % (w1 - cut), str(tmp)]) != 0:
         die("切出这一段失败。下好的文件在 %s，不会丢。" % j.parts)
-    ok, msg = stitch.verify(tmp, expected_s=w1 - w0, need_audio=bool(auds))
+    src = {"v": [t - off(vids[0]) for t, _ in pk], "a": [t - off(p) for p in (auds or vids)[:1] for t, _ in stitch.audio_packets(p)]}
+    own = lambda kind, a, b: not any(a + 0.03 < t - k0 < b - 0.03 for t in src[kind])  # noqa: E731    下好的文件里这几秒也是空的
+    ok, msg = stitch.verify(tmp, expected_s=w1 - min(k0, w0), need_audio=bool(auds), need_video=any(v for _, v in files), own=own)
     print("检查结果：" + msg)
     if not ok:
         end = pk[-1][0] - off(vids[0])

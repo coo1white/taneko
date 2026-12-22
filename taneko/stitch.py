@@ -189,8 +189,6 @@ def _seams(chunks, seed, log):
                 raise RuntimeError("第 %d 段与第 %d 段时间重叠异常" % (i, i + 1))
             if vpk[i][-1][0] + fp < vfirst[i + 1] - 0.05:
                 raise RuntimeError("第 %d 段视频没有下完整（结尾 %.2f，下一段起点 %.2f），请重跑 fetch" % (i, vpk[i][-1][0], vfirst[i + 1]))
-            if audio and aend(apk[i]) < afirst[i + 1] - 0.05:
-                raise RuntimeError("第 %d 段音频没有接到下一段（结尾 %.2f，下一段音频起点 %.2f），请重跑 fetch" % (i, aend(apk[i]), afirst[i + 1]))
             it.update(v=vfirst[i + 1], a=afirst[i + 1], dur=start[i + 1] - start[i])
         items.append(it)
     return items, audio
@@ -221,33 +219,36 @@ def assemble(out, chunks, seed=None, workdir=None, log=print):
     return out
 
 
-def verify(path, expected_s=None, max_gap=0.1, need_audio=False):
-    """检查成品：时长；need_audio 时没有音频算失败；视频和音频的时间戳是否连续（有没有跳帧、断档、没声音的空白）。返回 (ok, 说明)。"""
-    pk = video_packets(path)
-    if not pk:
+def verify(path, expected_s=None, max_gap=0.1, need_audio=False, need_video=True, own=lambda kind, a, b: False):
+    """检查成品：时长；need_audio / need_video 时没有声音 / 画面算失败；画面和声音是否连续（有没有跳帧、断档、没声音的空白）。
+    own(种类, 从, 到)：成品的这几秒是空的，源视频在这里是不是也是空的（种类 "v" 画面、"a" 声音）。源视频自带的不算失败。
+    返回 (ok, 说明)。"""
+    pk, ap = video_packets(path), audio_packets(path)
+    if not pk and (need_video or not ap):
         return False, "没有视频包"
-    ts = [p for p, _ in pk]
+    ts = [p for p, _ in pk or ap]
+    dur, ok = ts[-1] - ts[0], True
+    msg = "视频时长 %.1f 秒" % dur if pk else "只有声音，时长 %.1f 秒" % dur
     vgap = max(max_gap, 1.5 * frame_period(pk))  # 低帧率时，一帧的间隔本身就可能超过 0.1 秒
-    gaps = [(b - a, a) for a, b in zip(ts, ts[1:]) if b - a > vgap and a < ts[-1] - 1.0]  # 最后 1 秒是截取的边界，不算接缝
-    dur = ts[-1] - ts[0]
-    msg = "视频时长 %.1f 秒" % dur
-    ok = True
-    if gaps:
-        ok = False
-        msg += "；视频有 %d 处断档，最大 %.2f 秒（在 %.1f 秒处）" % (len(gaps), max(gaps)[0], max(gaps)[1])
-    ap = audio_packets(path)
-    if not ap:
-        msg += "；没有音频"
-        ok = ok and not need_audio
+    gaps = [(b - a, "v", a - ts[0]) for (a, _), (b, _) in zip(pk, pk[1:]) if b - a > vgap and a < ts[-1] - 1.0]  # 最后 1 秒是截取的边界，不算接缝
+    gaps += [(b[0] - a[0] - a[1], "a", a[0] + a[1] - ts[0]) for a, b in zip(ap, ap[1:]) if b[0] - a[0] - a[1] > max_gap]
+    end = ap[-1][0] + ap[-1][1] - ts[0] if ap else 0
+    if ap:
+        msg += "；音频从 %.1f 秒到 %.1f 秒" % (round(ap[0][0] - ts[0], 1) + 0.0, end)   # + 0.0：不显示 -0.0
+        if end < dur - 1.0:
+            gaps.append((dur - end, "a", end))
     else:
-        agaps = [(b[0] - a[0] - a[1], a[0]) for a, b in zip(ap, ap[1:]) if b[0] - a[0] - a[1] > max_gap]
-        msg += "；音频从 %.1f 秒到 %.1f 秒" % (round(ap[0][0] - ts[0], 1) + 0.0, ap[-1][0] + ap[-1][1] - ts[0])   # + 0.0：不显示 -0.0
-        if agaps:
+        msg += "；没有音频"
+        ok = not need_audio
+    kept, bad = [], {"v": [], "a": []}
+    for g in sorted(gaps, reverse=True):
+        (kept if own(g[1], g[2], g[2] + g[0]) else bad[g[1]]).append(g)
+    for kind, text in ("v", "视频有 %d 处断档"), ("a", "音频有 %d 处没声音的空白"):
+        if bad[kind]:
             ok = False
-            msg += "，有 %d 处没声音的空白，最大 %.2f 秒（在 %.1f 秒处）" % (len(agaps), max(agaps)[0], max(agaps)[1] - ts[0])
-        if ap[-1][0] + ap[-1][1] < ts[-1] - 1.0:
-            ok = False
-            msg += "，比视频早结束"
+            msg += "；" + text % len(bad[kind]) + "，最大 %.2f 秒（在 %.1f 秒处）" % bad[kind][0][::2]
+    if kept:
+        msg += "；源视频自己有 %d 处停顿或没声音的地方，最长 %.1f 秒（在 %.1f 秒处），不是没下到" % (len(kept), kept[0][0], kept[0][2])
     if expected_s and (not duration_ok(dur, expected_s) or dur > expected_s + 25):
         ok = False
         msg += "；与预期 %.0f 秒相差较大" % expected_s

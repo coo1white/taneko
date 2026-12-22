@@ -25,7 +25,7 @@ def _verify_piece(path: Path, a: float, b: float, last: bool):
     first, end = pk[0][0], pk[-1][0]
     if not pk[0][1]:
         return False, "第一帧不是关键帧"
-    if first < a - 15 or first > a + 0.6:
+    if (first < a - 15 and first < 2) or first > a + 0.6:      # 关键帧可能隔得很远；-copyts 没生效时，时间从 0 开始
         return False, "起点 %.1f 秒与预期 %.1f 秒不符（-copyts 没生效，或这一片是别的范围）" % (first, a)
     tol = 6 if last else 3
     if end < b - tol:
@@ -84,7 +84,7 @@ def _probe(j, a0: float) -> float:
     pk = stitch.video_packets(probe) if probe.exists() else []
     if rc != 0 or not pk:
         die("试探失败（退出码 %s）。看上面 yt-dlp 的报错：常见原因是网络、cookies 过期或格式不存在（用 yt-dlp -F 看有哪些格式）。" % rc)
-    if pk[0][0] < a0 - 15:
+    if pk[0][0] < min(a0 - 15, 2):
         die("-copyts 没有生效：试探片的起点是 %.1f 秒，应约为 %.0f 秒。请升级 yt-dlp 和 ffmpeg 后重试。" % (pk[0][0], a0))
     probe.unlink()
     print("  时间戳正常（起点 %.1f 秒）" % pk[0][0])
@@ -98,12 +98,14 @@ def _download(j, plan: list, pending: list) -> None:
     def work(p):
         if stop.is_set():
             return
+        msg = ""
         for attempt in range(1, j.a.retries + 1):
-            t0 = time.time()
+            t0, before = time.time(), msg
             with lock:
                 print("[%d/%d] 第 %d 片 %s → %s（第 %d 次尝试）" % (p["i"] + 1, len(plan), p["i"], s2t(p["a"]), s2t(p["b"]), attempt))
             rc = j.piece(p["file"], p["a"], p["b"])
             ok, msg = _verify_piece(p["file"], p["a"], p["b"], p["last"]) if rc == 0 else (False, "退出码 %s" % rc)
+            ok = ok or (msg == before and msg.startswith("音频"))     # 再下一次还是停在同一处：源视频自己就没有声音
             with lock:
                 print("   第 %d 片%s（%s）" % (p["i"], "完成，用时 %.0f 秒" % (time.time() - t0) if ok else "失败", msg))
             if ok:
@@ -126,6 +128,21 @@ def _download(j, plan: list, pending: list) -> None:
         die("还有 %d 片没下成功（第 %s 片）。已完成的不会丢，重跑同一条命令会接着补。" % (len(failed), "、".join(map(str, sorted(failed)))))
 
 
+def _own(j, zero: float):
+    """给 stitch.verify 用：空档是源视频自带的，还是没下到？把那几秒再下一次看看。空档很多时（例如录屏），只看最长的 3 处。"""
+    seen, f = [], j.parts / "gap.mkv"
+
+    def own(kind, a, b):
+        if len(seen) < 3 and all(seen):
+            f.unlink(missing_ok=True)
+            a, b = a + zero, min(a + 20, b) + zero
+            rc = j.piece(f, max(a - 1, 0), b + 1)
+            pk = stitch.video_packets(f) if rc == 0 and f.exists() else []
+            seen.append(bool(pk) and not any(a + 0.03 < t < b - 0.03 for t, _ in (pk if kind == "v" else stitch.audio_packets(f))))
+        return all(seen)
+    return own
+
+
 def _finish(j, plan: list, seed: Path, use_seed: bool, expected: float) -> None:
     """拼接、检查，通过了才替换成品并清理分片。"""
     print("全部下完，开始拼接……")
@@ -135,7 +152,10 @@ def _finish(j, plan: list, seed: Path, use_seed: bool, expected: float) -> None:
     except RuntimeError as e:
         die("拼接失败：%s\n分片都还在 %s，不会丢。%s" % (e, j.parts, "\n旧的半截文件可能不是这一段的。" + NO_SEED if use_seed
                                                        else "重跑还是这样，就加 --force 重新下载。"))
-    ok, msg = stitch.verify(tmp, expected_s=expected)
+    out, first, last = [stitch.video_packets(f) for f in (tmp, plan[0]["file"], plan[-1]["file"])]
+    if not use_seed:
+        expected = max(expected, plan[-1]["b"] - first[0][0])       # 关键帧隔得远时，开头会多出一截
+    ok, msg = stitch.verify(tmp, expected_s=expected, own=_own(j, last[-1][0] - out[-1][0] + out[0][0]))
     print("拼接结果：" + msg)
     if not ok:
         die("拼接结果没通过检查，已保留在 %s 和各分片，不会覆盖。可以加 --force 重新下载有问题的范围。" % tmp)
