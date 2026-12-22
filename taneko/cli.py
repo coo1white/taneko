@@ -18,7 +18,7 @@ def cmd_init(a) -> None:
 
 
 EXAMPLES = """例子：
-  taneko init game3 https://www.youtube.com/watch?v=... --section 4:13:00-5:08:00
+  taneko init game3 "https://www.youtube.com/watch?v=..." --section 4:13:00-5:08:00
   taneko run game3          下载；断了重跑同一条命令，会接着下
   taneko status             看所有项目做到哪了
 
@@ -42,13 +42,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--connections", type=core.count, default=None, help="一个文件同时开几条连接（默认 1）；建议 4")
     p.set_defaults(fn=lambda a: flow.run(a.project, a.jobs, a.connections))
     p = sp.add_parser("status", help="看进度（不带项目名则列出全部）")
-    p.add_argument("project", nargs="?"); p.add_argument("--json", action="store_true", help="输出 JSON，给脚本和 agent 读")
+    p.add_argument("project", nargs="?", help="项目名，或项目文件夹的路径"); p.add_argument("--json", action="store_true", help="输出 JSON，给脚本和 agent 读")
     p.set_defaults(fn=lambda a: flow.status(a.project, a.json))
     p = sp.add_parser("doctor", help="检查这台机器缺什么工具，并告诉你怎么装")
     p.set_defaults(fn=doctor.cmd_doctor)
     for st in flow.STAGES.values():
         p = sp.add_parser(st.name, help=st.label)
-        p.add_argument("project")
+        p.add_argument("project", help="项目名，或项目文件夹的路径")
         if st.args:
             st.args(p)
         p.set_defaults(fn=st.run)

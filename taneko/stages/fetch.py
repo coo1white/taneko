@@ -383,12 +383,16 @@ def _fetch(j: _Job, a) -> None:
 
 
 def args(p) -> None:
-    p.add_argument("--format", default=None); p.add_argument("--browser", default=None)
+    p.add_argument("--format", default=None, help="要哪种格式，写法和 yt-dlp 的 -f 一样（默认 bv*+ba/b：最好的画面和声音）")
+    p.add_argument("--browser", default=None, help="读哪个浏览器的登录信息（默认 firefox，none 表示不读）")
     p.add_argument("--cookies", default=None, help="cookies.txt 文件（没有浏览器时用）")
-    p.add_argument("--chunk", type=count, default=600, help="每片秒数"); p.add_argument("--jobs", type=count, default=1)
+    p.add_argument("--chunk", type=count, default=600, help="分段下载时每片多少秒（默认 600）")
+    p.add_argument("--jobs", type=count, default=1, help="分段下载时同时下几片（默认 1）")
     p.add_argument("--connections", type=count, default=None, help=CONNECTIONS_HELP)
-    p.add_argument("--retries", type=count, default=3); p.add_argument("--force", action="store_true")
-    p.add_argument("--no-seed", action="store_true"); p.add_argument("--keep", action="store_true")
+    p.add_argument("--retries", type=count, default=3, help="分段下载时一片最多试几次（默认 3）")
+    p.add_argument("--force", action="store_true", help="重新下载，下好前原来的视频先留着")
+    p.add_argument("--no-seed", action="store_true", help="不接着用以前没下完的文件，从头下")
+    p.add_argument("--keep", action="store_true", help="下完后保留中间文件（_parts 文件夹）")
     p.add_argument("--sections", action="store_true", help="不按索引下载，直接用分段下载")
 
 

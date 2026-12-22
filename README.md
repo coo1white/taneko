@@ -35,7 +35,7 @@
 
 ## 快速上手
 
-下面是最常见的用法，共 3 步。
+下面是最常见的用法，共 3 步。需要 Python 3.11 或更新（Ubuntu 24.04、Debian 12 起自带的就够新）。
 
 ### 1. 安装
 
@@ -68,14 +68,18 @@ pipx ensurepath
 pipx install taneko
 ```
 
+再关掉终端、重新打开。
+
 **Linux**（Ubuntu / Debian）：
 
 ```bash
-sudo apt install ffmpeg pipx
+sudo apt install ffmpeg pipx unzip curl
 curl -fsSL https://deno.land/install.sh | sh
 pipx ensurepath
 pipx install taneko
 ```
+
+再关掉终端、重新打开。
 
 装好后检查一遍：
 
@@ -121,7 +125,7 @@ taneko run game3
 ## 常见问题
 
 **怎么看下到哪了？**
-`taneko status` 列出所有项目的进度。
+下载时屏幕上有进度条。`taneko status` 列出所有项目，哪些下完了、哪些还没。
 
 **我有一个以前没下完的文件，能用吗？**
 能。把它改名成 `name` 写的名字（例如 `game3.mkv`），放进项目文件夹，运行 `taneko fetch game3 --sections`，只补缺的部分。直接 `run` 时，YouTube、B 站这类视频会整段重下（通常更快），旧文件不用，也不删，改名为 `game3.mkv.old` 留着。
@@ -158,7 +162,7 @@ taneko fetch game3 --jobs 2 # 只跑下载这一步
 taneko doctor               # 检查工具
 ```
 
-`fetch` 的常用选项：`--force` 重新下载（下好并通过检查后才换掉原来的文件），`--sections` 改用分段下载，`--keep` 保留中间文件。
+`fetch` 的常用选项：`--force` 重新下载（只下一段时，下好并通过检查后才换掉原来的文件；整条视频时，原来的移到 `_old1` 里留着），`--sections` 改用分段下载，`--keep` 保留中间文件。
 
 `--connections N`（`run` 和 `fetch` 都有）：一个文件同时开 N 条连接（交给 yt-dlp 的 `-N N --http-chunk-size 10M`），默认 1。也可以写在 `meta.json` 的 `"fetch"` 里（`"connections": 4`），命令行优先。只在整条下载和分段下载时有用；按索引、按播放列表下载一段时不受影响。线路比单条连接快时才有帮助；建议 4，开到 16、32 没有更快，反而更容易被限速或 403。
 
@@ -220,6 +224,7 @@ YouTube 偶尔会对新地址返回 403，Taneko 会等几秒再试，再不行�
 <summary><b>配置和目录</b></summary>
 
 - 从源码运行时，项目默认在代码文件夹旁边的 `projects/`。用 pip 安装后，默认在用户目录下的 `taneko/projects/`（Windows 是 `C:\Users\你的用户名\taneko\projects`）。`doctor` 会显示实际位置。
+- 项目文件夹里，除了 `meta.json` 和视频，还有几个 Taneko 自己记事用的文件，名字以 `_` 开头，不用管：`_fetch.json` 记着下的是哪一段，`_lock` 防止同一个项目同时下两遍，`_parts` 放没下完的部分（下完自动删）。`_old1`、`_old2` 和 `.mkv.old` 是换下来的旧文件，不要了可以自己删。
 - 用环境变量改位置：`TANEKO_ROOT`、`TANEKO_PROJECTS`（可以写 `~` 和相对路径）。
 
 </details>
