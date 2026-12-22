@@ -27,8 +27,8 @@ def _full(p) -> Path:       # 环境变量可以写 ~ 和相对路径；后面�
 
 ROOT = _full(os.environ.get("TANEKO_ROOT") or (FRAMEWORK_DIR.parent if FROM_SOURCE else Path.home() / "taneko"))
 PROJECTS = _full(os.environ.get("TANEKO_PROJECTS") or (ROOT / "projects"))
-# 提示用户下一条命令时用的写法；从源码运行时，照用户刚才打的来（python3 taneko.py、.venv/bin/python taneko.py……）
-COMMAND = " ".join(x if re.fullmatch(r"[\w./:\\-]+", x) else '"%s"' % x for x in sys.orig_argv[:-len(sys.argv[1:]) or None]) if FROM_SOURCE else "taneko"
+# 提示用户下一条命令时用的写法；从源码运行时，照用户刚才打的来（python3 taneko.py、.venv/bin/python taneko.py……）。macOS 上那里写的是 Python.app 里的程序，照抄会丢掉 .venv
+COMMAND = " ".join(x if re.fullmatch(r"[\w./:\\-]+", x) else '"%s"' % x for x in (sys.executable if ".app/Contents/MacOS/" in x else x for x in sys.orig_argv[:-len(sys.argv[1:]) or None])) if FROM_SOURCE else "taneko"
 
 # 退出码约定（agent 和脚本据此判断下一步）
 EXIT_OK = 0           # 成功；run：全部完成

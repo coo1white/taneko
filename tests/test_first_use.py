@@ -35,7 +35,7 @@ class Proxy(unittest.TestCase):
             os.environ.update(env)
             with redirect_stdout(io.StringIO()) as out:
                 core.share_proxy()
-            return {k: v for k, v in os.environ.items() if k in ("http_proxy", "https_proxy", "no_proxy")}, out.getvalue()
+            return {k: os.environ[k] for k in ("http_proxy", "https_proxy", "no_proxy") if k in os.environ}, out.getvalue()      # Windows 不分大小写，列出来全是大写
 
     def test_every_way_to_write_it(self):
         for name in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):

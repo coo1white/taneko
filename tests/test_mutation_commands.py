@@ -233,6 +233,13 @@ class Places(unittest.TestCase):
             self.assertEqual('"' in shown, "(1)" in " ".join(start), shown)
             shutil.rmtree(t / "p")
 
+    def test_next_command_on_a_mac(self):
+        """macOS 装的 Python 会转去运行 Python.app 里的程序：提示里要写用户打的那个，不然照抄会丢掉 .venv。"""
+        code = ("import sys; sys.orig_argv = ['/L/Python.app/Contents/MacOS/Python', 'taneko.py', 'run', 'a']; sys.argv = ['taneko.py', 'run', 'a']; "
+                "from taneko import core; print(core.COMMAND.replace('\"', ''))")
+        r = subprocess.run([sys.executable, "-c", code], cwd=REPO, capture_output=True, encoding="utf-8")
+        self.assertEqual(r.stdout.strip(), sys.executable + " taneko.py", r.stderr)
+
     def test_environment_variables(self):
         self.assertEqual(self.ask(True, TANEKO_ROOT="r")[0], "code/r/projects")
         self.assertEqual(self.ask(True, TANEKO_ROOT="r", TANEKO_PROJECTS=os.path.join("~", "p"))[0], "home/p")
