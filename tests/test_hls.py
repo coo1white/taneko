@@ -157,6 +157,20 @@ class Hls(unittest.TestCase):
         pk = stitch.video_packets(mkv)
         self.assertAlmostEqual(pk[-1][0] - pk[0][0], 75 - 54, delta=0.5)
 
+    def test_low_frame_rate_keeps_the_start(self):
+        """每秒 5 帧、带 B 帧（录屏、课件常见）：不能把起点前的关键帧丢掉，从下一个关键帧才开始。"""
+        self.encode("h", secs=40, av="v", seg=20, gop=2, extra=["-r", "5", "-bf", "3", "-b_strategy", "0"])   # 每 4 秒一个关键帧
+        rc, out, mkv = self.fetch("26-34")
+        self.assertEqual(rc, 0, out)
+        pk = stitch.video_packets(mkv)
+        self.assertAlmostEqual(pk[-1][0] - pk[0][0], 34 - 24, delta=0.5)
+
+    def test_segments_without_a_keyframe_do_not_lose_the_start(self):
+        """分片不从关键帧开始时，起点前的画面解不出来：换分段下载，不能默默少几秒。"""
+        self.encode("h", seg=3, gop=10, extra=["-hls_flags", "split_by_time"])
+        out = self.fetch("16-26")[1]
+        self.assertIn("不能按索引下载", out)
+
     def in_sync(self, v, a):
         """画面用 v、声音用 a（各是一个格式的文件名），成品里音画差多少秒。v 和 a 的 0 秒对应同一时刻。"""
         rc, out, mkv = self.fetch("11-21", self.w.fmt(v), self.w.fmt(a, vcodec="none", acodec="aac"))

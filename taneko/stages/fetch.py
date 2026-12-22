@@ -289,8 +289,11 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
     if not pk:
         die("%s 读不出内容。删掉 %s 再重跑 fetch。" % (vids[0].name, j.parts))
     t0, tmp = pk[0][0] - off(vids[0]), j.parts / "_out.mkv"
+    if pk[0][1] is False and t0 < w0 and not any(key and t - off(vids[0]) <= w0 + 0.6 for t, key in pk):
+        raise ranges.NoIndex("起点附近没有关键帧，画面会晚几秒才开始")
     k0 = max([t0] + [t - off(vids[0]) for t, key in pk if key and t - off(vids[0]) <= w0 + 0.05])   # 一片 HLS 里常有好几个关键帧
-    cut = max(k0 - 0.3, t0)     # ffmpeg 按解码时间丢开头，它比显示时间早一点（B 帧），所以留 0.3 秒，不然会丢掉这个关键帧
+    # ffmpeg 按解码时间丢开头，它比显示时间早几帧（B 帧），所以多留一点，不然会丢掉这个关键帧
+    cut = max(k0 - max(0.3, 4 * stitch.frame_period(pk)), t0)
     # 下好的文件只有一部分字节，ffmpeg 会说“文件提前结束”，这是正常的，所以只显示致命错误
     ff = [shutil.which("ffmpeg") or "ffmpeg", "-nostdin", "-v", "fatal", "-y"]
     cmd = ff + ["-i", str(vids[0])]
