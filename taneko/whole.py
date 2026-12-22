@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """整条下载：交给 yt-dlp 直接下整个文件，断了重跑会从 .part 接着下。由 stages/fetch.py 调用，j 是它的 _Job。"""
 import glob
+import json
 import os
 import shutil
 import subprocess
@@ -22,6 +23,28 @@ def ok(v: Path, r: dict) -> bool:
     return bool(dur) and not any(".taneko-" in v.name or stitch.video_duration(f) > dur + 1 for f in left)
 
 
+def _fix_record(f: Path, rec: Path, old: str) -> bool:
+    """播放列表的分片是 fMP4 时，yt-dlp 每次接着下，都把文件头再要一遍，还算成一片：记的片数多 1，下次就漏掉一片。
+    数文件里的文件头（moov），比上次多了就减回来。返回 False：记录没写完（例如硬盘满了），或已经漏过，不知道接到哪了。"""
+    try:
+        d = json.loads(old)
+        at, more = d["downloader"]["current_fragment"], d["downloader"].get("extra_state")
+    except (ValueError, KeyError):
+        return False
+    if more is None:        # 不是播放列表
+        return True
+    n = 0
+    with open(f, "rb") as h:
+        while len(b := h.read(8)) == 8 and int.from_bytes(b[:4], "big") >= 8:       # TS 分片在这里读到的长度没有意义，数不到 moov
+            n += b[4:] == b"moov"
+            h.seek(int.from_bytes(b[:4], "big") - 8, 1)
+    extra = max(0, n - more.get("taneko", 1))
+    at["index"] -= extra
+    more["taneko"] = max(1, n)
+    rec.write_text(json.dumps(d), "utf-8")
+    return extra < 2
+
+
 def _mend(parts) -> None:
     """yt-dlp 停得不巧时，留下的文件它自己接不好：有的每次都报 416，有的把同样的内容接两遍还不报错。接着下之前先收拾好。"""
     for f in parts:
@@ -31,7 +54,7 @@ def _mend(parts) -> None:
             f.unlink()
         elif old is None:       # 全接完了，只差改名：写上“都有了”，不然会从第一片起再接一遍。不分片的文件，yt-dlp 不看这个记录
             rec.write_text(SKIP, "utf-8")
-        elif not old.endswith("}"):         # 记录没写完（例如硬盘满了），不知道接到哪了
+        elif not _fix_record(f, rec, old):
             print("%s 的下载记录坏了，这个文件从头下" % f.stem)
             f.unlink()
             rec.unlink()
