@@ -3,12 +3,15 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 TMP = Path(tempfile.mkdtemp())
 os.environ["TANEKO_ROOT"] = str(TMP)
+os.environ["TANEKO_PROJECTS"] = str(TMP / "projects")     # 自己设过这个变量的人，测试也不能动他的视频
 from taneko import cli, core, doctor, flow, project  # noqa: E402
 from taneko import hls, progress, ranges, stitch  # noqa: E402
 from taneko.stages import fetch  # noqa: E402
+core.PROJECTS = project.PROJECTS = TMP / "projects"     # 别的测试先引用过 core 时，上面两行就晚了
 
 def make_project(name, meta):
     d = core.PROJECTS / name
@@ -20,6 +23,28 @@ def make_project(name, meta):
 def make_video(path, secs):
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=10:duration=%d" % secs,
                     "-c:v", "libx264", str(path)], check=True)
+
+
+class OnlyTemporaryFolders(unittest.TestCase):
+    """测试会建项目、删项目：只能在临时文件夹里。以前设了 TANEKO_PROJECTS 再跑测试，会删掉真的视频。"""
+
+    def test_projects_are_in_the_temporary_folder(self):
+        self.assertEqual((core.PROJECTS, project.PROJECTS), (TMP / "projects", TMP / "projects"))
+
+    def test_running_the_tests_keeps_real_projects(self):
+        real = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, real)
+        for name in ("series", "other", "_old", "conn", "init-group"):
+            (real / name).mkdir()
+            (real / name / "video.mkv").write_text("fake")
+        # 先引用 core，再跑会删文件夹的那几组测试
+        code = ("import sys, unittest; sys.path.insert(0, %r); from taneko import core; "
+                "unittest.main('tests.test_taneko', argv=['x', 'Lookup', 'Init', 'Connections'])" % str(ROOT))
+        r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env={**os.environ, "TANEKO_PROJECTS": str(real)},
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted(str(p.relative_to(real)) for p in real.rglob("*.mkv")),
+                         sorted(str(Path(n) / "video.mkv") for n in ("series", "other", "_old", "conn", "init-group")))
 
 
 class ExitCodes(unittest.TestCase):
