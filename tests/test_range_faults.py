@@ -104,5 +104,22 @@ class WrongBytes(Case, unittest.TestCase):
         self.check_stops(lambda n, a, b: good(a, b, new if n > 3 else DATA))
 
 
+class Broken(Case, unittest.TestCase):
+    """连接出问题。"""
+
+    def test_not_http(self):
+        self.check_good(lambda n, a, b: b"hello\r\n\r\n" if n == 3 else good(a, b))
+        self.dst.unlink()
+        self.check_stops(lambda n, a, b: b"hello\r\n\r\n" if n > 10 else good(a, b))
+
+    def test_chunked_breaks(self):
+        def answer(n, a, b):
+            if n != 3:
+                return good(a, b)
+            return ("HTTP/1.1 206 X\r\nTransfer-Encoding: chunked\r\nContent-Range: bytes %d-%d/%d\r\n\r\n9c40\r\n"
+                    % (a, b, len(DATA))).encode() + DATA[a:a + 500]
+        self.check_good(answer)
+
+
 if __name__ == "__main__":
     unittest.main()

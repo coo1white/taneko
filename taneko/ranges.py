@@ -5,6 +5,7 @@
 下来的文件 = 文件头（init）+ 覆盖这段时间的片段，ffmpeg 能直接读；起点是这段之前最近的片段边界。
 没有索引的格式（HLS、直播等）抛 NoIndex，调用方改用分段下载。只用标准库，不引用 taneko 的其他模块。
 """
+import http.client
 import json
 import struct
 import urllib.error
@@ -47,6 +48,8 @@ def getter(url: str, headers=None, timeout=60):
             if e.code == 403:
                 raise Refused("服务器拒绝了这个地址（HTTP 403）") from e
             raise
+        except http.client.HTTPException as e:   # 不是 OSError，不转一下就不会重试，还会露出 Python 报错
+            raise OSError("连接断在半路，或者回应看不懂（%s）" % type(e).__name__) from e
         if n != want:
             raise OSError("服务器返回了 %d 字节，应为 %d 字节" % (n, want))
         return b"".join(data)
