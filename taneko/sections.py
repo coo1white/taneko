@@ -158,6 +158,8 @@ def _own(j, plan: list, zero: float):
         if any(j.joins) and b - a > 1:      # 接过别的内容（例如广告）：是分片里的时间跳了，不是源视频自己停顿
             return False
         a, b = a + zero, min(a + 20, b) + zero
+        if a > plan[-1]["b"] - 0.1:     # 要的那一段之后：低帧率时最后几帧会超出去一两秒，没有声音是对的
+            return True
         if len(seen) < 10 and all(seen):
             f.unlink(missing_ok=True)
             rc = j.piece(f, max(a - 1, 0), b + 1)[0]

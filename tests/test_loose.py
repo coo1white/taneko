@@ -91,6 +91,12 @@ class Loose(Base, unittest.TestCase):
         self.start("--section", "23-45.4")
         self.ok("run", "p")
 
+    def test_two_frames_a_second_with_sound_in_sections(self):
+        """分段下载时，最后两帧会超出要的那一段两秒多，那里没有声音是对的。以前每次重跑都删掉重下，永远下不完。"""
+        self.sections(secs=60, gop=10, v="fps=2", bf=3)
+        self.start("--section", "23-45")
+        self.ok("run", "p")
+
     def test_piece_that_starts_from_the_very_beginning(self):
         """要 20-28 秒，片却从 0 秒开始、中间有好几个关键帧：不是关键帧隔得远，是没从中间下。"""
         p = self.src("v.mkv", secs=28)
