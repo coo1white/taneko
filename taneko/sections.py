@@ -28,7 +28,8 @@ def _verify_piece(path: Path, a: float, b: float, last: bool):
         return False, "时间不对：%s 有很多画面挤在一起，视频在这里可能插了广告。改 meta.json 里的 \"download\" 避开这里；加了 --sections 的，去掉再试" % s2t(jam)
     if not any(key for t, key in pk if t < first + 1):     # 有的视频里，关键帧后面跟着几帧要先显示的，所以它不一定排第一
         return False, "开头没有关键帧"
-    if (first < a - 15 and first < 2) or first > a + 0.6:      # 关键帧可能隔得很远；-copyts 没生效时，时间从 0 开始
+    # 关键帧可能隔得很远，所以起点早很多不要紧；中间还有好几个关键帧就不对了。-copyts 没生效时，时间从 0 开始
+    if end < a or first > a + 0.6 or first < a - 15 and sum(key and t < a for t, key in pk) > 2:
         return False, "起点 %.1f 秒与预期 %.1f 秒不符（-copyts 没生效，或这一片是别的范围）" % (first, a)
     tol, ap = 6 if last else 3, stitch.piece_audio(path, first)
     if end < b - tol or max(end, ap[-1][0] if ap else 0) < b - stitch.slack(b - a):
@@ -101,7 +102,7 @@ def _probe(j, a0: float) -> float:
         die("试探失败（退出码 %s）。看上面 yt-dlp 的报错：常见原因是网络、cookies 过期或格式不存在（用 yt-dlp -F 看有哪些格式）。" % rc)
     if not j.hls and pk[0][0] < a0 - 15 and pk[-1][0] > a0 and sum(key for t, key in pk if t < a0) > 2:      # 起点前就有关键帧，却从很早开始
         die("这个地址只能从头下，不能从中间开始（服务器或格式不支持），分段下载每一片都要从头下起。去掉 meta.json 里的 \"download\"，下整条。")
-    if pk[0][0] < min(a0 - 15, 2):
+    if pk[0][0] < min(a0 - 15, 2) and pk[-1][0] < a0 + 15:     # 结尾是对的，就只是关键帧隔得远
         die("-copyts 没有生效：试探片的起点是 %.1f 秒，应约为 %.0f 秒。请升级 yt-dlp 和 ffmpeg 后重试。" % (pk[0][0], a0))
     probe.unlink()
     print("  时间戳正常（起点 %.1f 秒）" % pk[0][0])

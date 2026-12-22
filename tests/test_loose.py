@@ -58,6 +58,20 @@ class Loose(Base, unittest.TestCase):
         self.assertIn("只核对了最长的 10 处", self.ok("run", "p"))
         self.assertLess(len(self.w.calls()), 16)
 
+    def test_first_keyframe_long_before_the_part(self):
+        """整个视频开头 40 秒只有一个关键帧，要 25-35 秒：片从 0 秒开始是对的，不是 -copyts 没生效。"""
+        self.sections(secs=60, gop=400)
+        self.start("--section", "25-35")
+        self.ok("run", "p")
+        self.assertGreater(stitch.video_packets(self.out)[-1][0], 34)
+
+    def test_two_frames_a_second_with_sound(self):
+        """每秒 2 帧、带 B 帧：最后几帧的先后顺序会让画面比声音多出一两秒，不是少了声音。"""
+        self.src("v.mp4", "-an", secs=60, gop=16, v="fps=2", bf=3); self.src("a.m4a", "-vn", secs=60)
+        self.two("v.mp4", "a.m4a")
+        self.start("--section", "23-45")
+        self.ok("run", "p")
+
 
 if __name__ == "__main__":
     unittest.main()
