@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """taneko 最底层：路径、退出码、错误、阶段的约定、外部工具。只用标准库，不引用 taneko 的其他模块。"""
 from __future__ import annotations
 

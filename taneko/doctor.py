@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """doctor：检查这台机器能不能跑 taneko，缺什么就说怎么装。只读，不改任何东西。"""
 from __future__ import annotations
 

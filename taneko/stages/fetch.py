@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """fetch：可续传的下载。
 
 - 整条视频（meta.json 没有 section.download）：交给 yt-dlp 直接下整个文件，它自己会续传，不切片、不拼接（whole.py）。

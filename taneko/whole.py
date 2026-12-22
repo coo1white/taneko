@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """整条下载：交给 yt-dlp 直接下整个文件，断了重跑会从 .part 接着下。由 stages/fetch.py 调用，j 是它的 _Job。"""
 import glob
 import json

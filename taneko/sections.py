@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """分段下载：把范围切成小片，逐片用 yt-dlp 截取、逐片检查，断了只补缺的片，最后无损拼接。
 按索引下载（ranges.py）和按播放列表下载（hls.py）都不行时才用；由 stages/fetch.py 调用，j 是它的 _Job。"""
 import shutil

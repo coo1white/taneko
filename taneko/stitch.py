@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """分段下载后的无缝拼接（只用标准库 + ffmpeg/ffprobe）。
 
 背景：yt-dlp 的 --download-sections 靠 ffmpeg 截取，断了无法续传。办法是把一局切成若干小段下载，

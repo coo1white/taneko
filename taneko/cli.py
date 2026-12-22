@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """命令行：init / run / status / doctor，以及每个阶段的单独命令（由阶段自己提供选项）。"""
 from __future__ import annotations
 

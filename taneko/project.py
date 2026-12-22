@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """项目：projects/<名字>/ 文件夹和里面的 meta.json。"""
 from __future__ import annotations
 
