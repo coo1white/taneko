@@ -149,6 +149,14 @@ class Hls(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertTrue(stitch.audio_packets(mkv))
 
+    def test_starts_at_the_keyframe_not_the_segment(self):
+        """一片有 30 秒时，也从起点前最近的关键帧开始，而不是从整片的开头。"""
+        self.encode("h", secs=90, seg=30, gop=2)
+        rc, out, mkv = self.fetch("55-75")
+        self.assertEqual(rc, 0, out)
+        pk = stitch.video_packets(mkv)
+        self.assertAlmostEqual(pk[-1][0] - pk[0][0], 75 - 54, delta=0.5)
+
     def in_sync(self, v, a):
         """画面用 v、声音用 a（各是一个格式的文件名），成品里音画差多少秒。v 和 a 的 0 秒对应同一时刻。"""
         rc, out, mkv = self.fetch("11-21", self.w.fmt(v), self.w.fmt(a, vcodec="none", acodec="aac"))

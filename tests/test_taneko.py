@@ -575,8 +575,8 @@ class Hls(unittest.TestCase):
         ok, msg = stitch.verify(j.out, expected_s=8, need_audio=True)
         self.assertTrue(ok, msg)
         ap, vp = stitch.audio_packets(j.out), stitch.video_packets(j.out)
-        self.assertAlmostEqual(ap[0][0] - vp[0][0], 0, delta=0.1)   # 视频从 12 秒的分片开始，声音也是
-        self.assertAlmostEqual(vp[-1][0] - vp[0][0], 21 - 12, delta=0.5)   # 结尾截在 21 秒；时间戳没对齐会差 1.4 秒
+        self.assertAlmostEqual(ap[0][0] - vp[0][0], 0, delta=0.1)   # 视频从 13 秒的关键帧开始，声音也是
+        self.assertAlmostEqual(vp[-1][0] - vp[0][0], 21 - 13, delta=0.5)   # 结尾截在 21 秒；时间戳没对齐会差 1.4 秒
 
 
 class Seams(unittest.TestCase):
