@@ -21,6 +21,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 MADE = Path(tempfile.mkdtemp(prefix="taneko-test-made-"))
 atexit.register(shutil.rmtree, MADE, ignore_errors=True)
+# 测试会新建、删掉项目，绝不能碰到真的项目文件夹。taneko 在 import 时就定下位置，所以每个测试文件都要先 import fakes
+if "taneko.core" in sys.modules:
+    raise RuntimeError("要先 import fakes，再 import taneko")
+os.environ["TANEKO_ROOT"], os.environ["TANEKO_PROJECTS"] = str(MADE), str(MADE / "projects")
 
 # 假 yt-dlp：装成 `python -m yt_dlp`。行为由 FAKE_DIR/plan.json 决定，每次调用的参数追加到 FAKE_DIR/calls.jsonl
 YTDLP = r'''

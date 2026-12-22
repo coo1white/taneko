@@ -6,7 +6,8 @@ import sys
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fakes import REPO  # noqa: E402
 sys.path.insert(0, str(REPO))
 from taneko import cli  # noqa: E402
 

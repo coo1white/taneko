@@ -6,8 +6,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-os.environ.setdefault("TANEKO_ROOT", tempfile.mkdtemp())    # 别的测试也用这份 taneko：不能写进真的项目文件夹
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fakes  # noqa: E402
+sys.path.insert(0, str(fakes.REPO))
 from taneko import core, project  # noqa: E402
 
 
