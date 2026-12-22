@@ -27,10 +27,9 @@ def _verify_piece(path: Path, a: float, b: float, last: bool):
         return False, "第一帧不是关键帧"
     if (first < a - 15 and first < 2) or first > a + 0.6:      # 关键帧可能隔得很远；-copyts 没生效时，时间从 0 开始
         return False, "起点 %.1f 秒与预期 %.1f 秒不符（-copyts 没生效，或这一片是别的范围）" % (first, a)
-    tol = 6 if last else 3
-    if end < b - tol:
+    tol, ap = 6 if last else 3, stitch.piece_audio(path, first)
+    if end < b - tol or max(end, ap[-1][0] if ap else 0) < b - stitch.slack(b - a):
         return False, "视频没下完整：结尾 %.1f 秒，应到 %.1f 秒%s" % (end, b, "。视频可能只到这里，是的话改 meta.json 里的 \"download\"" * last)
-    ap = stitch.piece_audio(path, first)
     if ap:
         if ap[0][0] > a + 1.0:
             return False, "音频起点 %.1f 秒，晚于 %.1f 秒" % (ap[0][0], a)

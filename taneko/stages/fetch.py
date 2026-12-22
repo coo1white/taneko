@@ -199,7 +199,7 @@ def _formats(j: _Job) -> list:
             "\n没有浏览器的服务器：从浏览器导出 cookies.txt，在 \"fetch\" 里写 \"cookies\": \"文件路径\"。" % why)
     info = json.loads((r.stdout.strip() or die(MANY)).splitlines()[-1])
     (w0, w1), dur = j.want["range"], info.get("duration")       # 直播的时长还在变，不能信；没报时长就照旧下
-    if not j.a.sections and dur and info.get("live_status") not in ("is_live", "post_live") and (w0 >= dur or w1 > dur + stitch.tolerance(w1 - w0)):
+    if not j.a.sections and dur and info.get("live_status") not in ("is_live", "post_live") and (w0 >= dur or w1 > dur + stitch.slack(w1 - w0)):
         die("视频只有 %s 长，要下的是 %s → %s。改 meta.json 里的 \"download\"，再重跑。（要是网站把时长写错了，用 fetch 加 --sections 直接下）"
             % tuple(map(sections.s2t, (dur, w0, w1))))
     fs = info.get("requested_formats") or [info]
@@ -316,10 +316,11 @@ def _cut(j: _Job, files: list, w0: float, w1: float, shift: float = 0.0) -> None
     own = lambda kind, a, b: not any(a + 0.03 < t - k0 < b - 0.03 for t in src[kind])  # noqa: E731    下好的文件里这几秒也是空的
     ok, msg = stitch.verify(tmp, expected_s=w1 - min(k0, w0), need_audio=bool(auds), need_video=any(v for _, v in files), own=own)
     print("检查结果：" + msg)
-    if not ok:
-        end, bad = pk[-1][0] - off(vids[0]), j.parts / "_bad.mkv"
+    end = max(src["v"][-1:] + src["a"][-1:])        # 下到的内容在哪一秒结束；画面停住不动时看声音
+    if not ok or end < w1 - stitch.slack(w1 - w0):
+        bad = j.parts / "_bad.mkv"
         move(tmp, bad)      # 换个名字：重跑 --force 时靠它知道下好的文件是坏的，要重新下
-        die("结果没通过检查，已保留在 %s，不会覆盖。%s" % (bad, "可以加 --force 重新下载，或加 --sections 改用分段下载。" if end > w1 - stitch.tolerance(w1 - w0) else
+        die("结果没通过检查，已保留在 %s，不会覆盖。%s" % (bad, "可以加 --force 重新下载，或加 --sections 改用分段下载。" if end >= w1 - stitch.slack(w1 - w0) else
             "下到的画面在 %s 就结束了，视频可能只到这里：是的话，改 meta.json 里的 \"download\" 再重跑；不是，就加 --force 重新下载。" % sections.s2t(end)))
     if j.out.exists() and not j.a.force:
         sections.keep_old(j.out, j.out)

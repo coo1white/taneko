@@ -164,6 +164,11 @@ def tolerance(expected: float) -> float:
     return min(25.0, max(6.0, expected * 0.01))
 
 
+def slack(length: float) -> float:
+    """要的那一段结尾最多可以差几秒：和上面一样，但短的一段不能超过一半（只要 5 秒时，差 6 秒等于什么都没有）。"""
+    return min(tolerance(length), max(1.0, length / 2))
+
+
 def duration_ok(actual: float, expected: float) -> bool:
     return actual > 0 and actual >= expected - tolerance(expected)   # 0 秒：空文件或打不开
 

@@ -1,4 +1,5 @@
 """要下的时间段超出了视频结尾：下载之前就说清楚视频有多长；网站没报时长时，下完也要说清楚。"""
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -47,6 +48,21 @@ class PastEnd(unittest.TestCase):
         rc, out = self.go("40-90", "fetch", "p", "--sections", "--retries", "1")
         self.assertEqual(rc, 1, out)
         self.assertIn("视频可能只到这里", out)
+
+    def test_short_section_wholly_past_the_end(self):
+        """网站没报时长（例如网址就是一个 mp4），要的 3 秒全在结尾之后：不能把前面的 2 秒当成它。"""
+        for extra in ([], ["--sections", "--retries", "1"]):
+            with self.subTest(extra):
+                rc, out = self.go("61-64", "fetch", "p", *extra)
+                self.assertEqual(rc, 1, out)
+                self.assertIn("视频可能只到这里", out)
+
+    def test_short_section_that_stops_early(self):
+        """只要 5 秒，却只来了半秒：以前容差至少 6 秒，多短都算通过。"""
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(self.w.source), "-t", "4.6", "-c", "copy", str(self.w.files / "cut.mkv")], check=True)
+        self.w.extra = {"piece_source": str(self.w.files / "cut.mkv")}
+        rc, out = self.go("4-9", "fetch", "p", "--sections", "--retries", "1")
+        self.assertEqual(rc, 1, out)
 
 
 if __name__ == "__main__":
