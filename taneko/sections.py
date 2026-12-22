@@ -33,6 +33,8 @@ def _verify_piece(path: Path, a: float, b: float, last: bool):
     tol, ap = 6 if last else 3, stitch.piece_audio(path, first)
     if end < b - tol or max(end, ap[-1][0] if ap else 0) < b - stitch.slack(b - a):
         return False, "视频没下完整：结尾 %.1f 秒，应到 %.1f 秒%s" % (end, b, "。视频可能只到这里，是的话改 meta.json 里的 \"download\"" * last)
+    if not ap and stitch.kind(path)["audio"]:
+        return False, "音频一点都没下到"
     if ap:
         if ap[0][0] > a + 1.0:
             return False, "音频起点 %.1f 秒，晚于 %.1f 秒" % (ap[0][0], a)
@@ -146,17 +148,20 @@ def _download(j, plan: list, pending: list) -> None:
 
 
 def _own(j, plan: list, zero: float):
-    """给 stitch.verify 用：空档是源视频自带的，还是没下到？把那几秒再下一次看看。空档很多时（例如录屏），只看最长的 3 处。
+    """给 stitch.verify 用：空档是源视频自带的，还是没下到？把那几秒再下一次看看。空档很多时（例如录屏），只看最长的 10 处。
     没下到的，把那一片删掉，重跑就会重新下。"""
     seen, f = [], j.parts / "gap.mkv"
 
     def own(kind, a, b):
         a, b = a + zero, min(a + 20, b) + zero
-        if len(seen) < 3 and all(seen):
+        if len(seen) < 10 and all(seen):
             f.unlink(missing_ok=True)
             rc = j.piece(f, max(a - 1, 0), b + 1)[0]
             pk = stitch.video_packets(f) if rc == 0 and f.exists() else []
             seen.append(bool(pk) and not any(a + 0.03 < t < b - 0.03 for t, _ in (pk if kind == "v" else stitch.audio_packets(f))))
+        elif len(seen) == 10 and all(seen):
+            seen.append(True)
+            print("空档很多，只核对了最长的 10 处")
         for p in plan if not all(seen) else []:
             if p["a"] < b and a < p["b"]:       # 正好在接缝处时，不知道是哪一片缺的，两片都重下
                 p["file"].unlink(missing_ok=True)
@@ -188,7 +193,13 @@ def _finish(j, plan: list, seed: Path, use_seed: bool, expected: float) -> None:
     out, first, last = [stitch.video_packets(f) for f in (tmp, plan[0]["file"], plan[-1]["file"])]
     if not use_seed:
         expected = max(expected, plan[-1]["b"] - first[0][0])       # 关键帧隔得远时，开头会多出一截
-    ok, msg = stitch.verify(tmp, expected_s=expected, own=_own(j, plan, last[-1][0] - out[-1][0] + out[0][0]))
+    zero, end, ap = last[-1][0] - out[-1][0] + out[0][0], out[-1][0] - out[0][0], stitch.audio_packets(tmp)
+    ok, msg = stitch.verify(tmp, expected_s=expected, own=_own(j, plan, zero))
+    # 开头晚了才有声音、结尾早停了几秒，也要看是不是源视频就这样。旧的半截文件开头常有几秒没声音，不算
+    late = 0 if use_seed and ap or not stitch.kind(plan[0]["file"])["audio"] else ap[0][0] - out[0][0] if ap else 20
+    for kind, a, b, text in ("a", 0, late, "开头的声音没下到"), ("v", end, plan[-1]["b"] - zero, "结尾差 %.1f 秒没下到" % (plan[-1]["b"] - last[-1][0])):
+        if ok and b - a > max(1, 4 * stitch.frame_period(last)) and not _own(j, plan, zero)(kind, a, b):
+            ok, msg = False, msg + "；" + text
     print("拼接结果：" + msg)
     if not ok:
         gone = sum(not p["file"].exists() for p in plan)
