@@ -82,6 +82,36 @@ class Killed(test_done.Base, unittest.TestCase):
         self.ok("fetch", "p", "--chunk", "10")       # 重跑只补旧画质的那几片
         self.assertEqual(sizes(self.out), {"128"})
 
+    def test_whole_goes_on_only_with_the_same_quality(self):
+        """整条：格式写法没改，网站给的画质却变了（例如刚登录）。以前两种画质接在一个文件里，还说通过。"""
+        self.init(secs=30)
+        small, n = self.w.source, self.w.source.stat().st_size // 3
+        for change in (False, True):
+            self.w.source, self.w.info["format_id"], self.w.extra = small, "18", {"stop_at": n}
+            self.assertEqual(self.w.taneko("run", "p")[0], 1)
+            self.assertEqual([f.stat().st_size for f in self.d.iterdir() if ".part" in f.name], [n])
+            self.w.extra = {}
+            if change:
+                self.w.source, self.w.info["format_id"] = self.big(), "22"
+            self.ok("run", "p")
+            r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(self.out), "-f", "null", "-"], stderr=subprocess.PIPE)
+            self.assertEqual((r.stderr[:200], sizes(self.out)), (b"", {"128" if change else "64"}))
+            self.assertEqual(sorted(f.name for f in self.d.iterdir()), ["_fetch.json", "_lock", "meta.json", "p.mkv"])
+            self.out.unlink()
+
+    def test_whole_killed_before_the_last_rename(self):
+        """yt-dlp 已经下完、还没改名成 p.mkv 时被停掉：不用重下。换封装换到一半的则不能当成下好的。"""
+        self.init()
+        self.ok("run", "p")
+        left = self.d / "p.taneko-18.mkv"
+        self.out.rename(left)
+        self.w.extra = {"nothing": True}        # yt-dlp：已经下过了
+        self.ok("run", "p")
+        self.out.rename(left)
+        left.with_suffix(".mp4").write_bytes(b"x")
+        self.assertEqual(self.w.taneko("run", "p")[0], 1)
+        self.assertFalse(self.out.exists() or left.exists())
+
     def test_other_quality_whole(self):
         """整条：yt-dlp 只按文件名接着下，会把两种画质的文件接在一起。"""
         self.init()

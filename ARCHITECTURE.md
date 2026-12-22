@@ -19,7 +19,7 @@
 cli          命令行：init / run / status / doctor（检查工具），加上每个阶段的单独命令
  └ flow      排顺序、跳过做完的；不知道任何阶段的内部
     └ stages fetch
-       └ project · sections · stitch · ranges · hls · progress（进度条）
+       └ project · whole · sections · stitch · ranges · hls · progress（进度条）
           └ core   路径、退出码、错误、Stage 约定、外部工具
 ```
 
@@ -45,6 +45,7 @@ meta.json        项目配置：来源、片段范围、下载设置
 <name>.mkv       下载完成的视频
 <name>.mkv.old   这次没用上的旧半截文件（不删，留给用户）
 _parts/          下载中的分片（完成后自动删除）
+<name>.taneko-*  整条视频下到一半的文件，名字里带格式编号，免得两种画质接在一起（完成后自动删除）
 _fetch.json      上面这些是为哪个网址、哪一段、哪种画质下的，下完没有。旧版本的项目没有，第一次看到它下好了就补上
 _lock            空文件，下载时占住它，防止两个 taneko 同时下同一个项目。留着没关系
 _old1/ …         移开的旧文件：改了网址或范围之前下的、没写完或打不开的成品、整条视频 --force 之前的那个。不会自动删

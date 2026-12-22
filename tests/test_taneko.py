@@ -9,7 +9,7 @@ TMP = Path(tempfile.mkdtemp())
 os.environ["TANEKO_ROOT"] = str(TMP)
 os.environ["TANEKO_PROJECTS"] = str(TMP / "projects")     # 自己设过这个变量的人，测试也不能动他的视频
 from taneko import cli, core, doctor, flow, project  # noqa: E402
-from taneko import hls, progress, ranges, sections, stitch  # noqa: E402
+from taneko import hls, progress, ranges, sections, stitch, whole  # noqa: E402
 from taneko.stages import fetch  # noqa: E402
 core.PROJECTS = project.PROJECTS = TMP / "projects"     # 别的测试先引用过 core 时，上面两行就晚了
 
@@ -278,9 +278,7 @@ class Connections(unittest.TestCase):
         finally:
             fetch.subprocess.call = real
         self.assertIn("-N", seen[0]); self.assertEqual(seen[0][seen[0].index("-N") + 1], "4")
-        src = Path(fetch.__file__).read_text("utf-8")
-        whole = src[src.index("def _fetch_whole"):src.index("def _formats")]
-        self.assertIn("j.conn", whole)
+        self.assertIn("j.conn", Path(whole.__file__).read_text("utf-8"))
 
     def test_cli_option_reaches_the_stage(self):
         a = cli.build_parser().parse_args(["fetch", "conn", "--connections", "4"])
@@ -704,10 +702,10 @@ class Progress(unittest.TestCase):
 
 
 class Layers(unittest.TestCase):
-    """依赖只往下走：cli → flow → stages → project / stitch / ranges / hls / progress → core。阶段之间互不引用。"""
-    ALLOWED = {"core": set(), "stitch": set(), "ranges": set(), "progress": set(), "sections": {"core", "stitch"}, "hls": {"ranges", "progress"},
+    """依赖只往下走：cli → flow → stages → project / sections / whole / stitch / ranges / hls / progress → core。阶段之间互不引用。"""
+    ALLOWED = {"core": set(), "stitch": set(), "ranges": set(), "progress": set(), "sections": {"core", "stitch"}, "whole": {"core", "stitch", "progress"}, "hls": {"ranges", "progress"},
                "project": {"core"}, "doctor": {"core"},
-               "stages": {"core", "project", "stitch", "ranges", "hls", "progress", "sections"}, "flow": {"core", "project", "stages"},
+               "stages": {"core", "project", "stitch", "ranges", "hls", "progress", "sections", "whole"}, "flow": {"core", "project", "stages"},
                "cli": {"core", "doctor", "flow", "project"}}
 
     def test_imports_only_go_down(self):

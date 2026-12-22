@@ -52,7 +52,7 @@ opt = lambda k: a[a.index(k) + 1]
 one = not infos[0].get("requested_formats")      # 画面和声音在一个文件里：不用合并，--merge-output-format 不管它，保持原来的格式
 ext = "mkv" if not one or "--remux-video" in a else infos[0].get("ext", "mp4")
 grow = lambda p: os.path.expandvars(os.path.expanduser(p))      # 和真的一样：-P 和 -o 里的 $HOME、~ 会被换掉
-out = pathlib.Path(grow(opt("-P"))) / grow(opt("-o")).replace("%(ext)s", ext).replace("%%", "\0").replace("%(title)s", "TITLE").replace("%(_|$)s", "$").replace("\0", "%")
+out = pathlib.Path(grow(opt("-P"))) / grow(opt("-o")).replace("%(ext)s", ext).replace("%%", "\0").replace("%(title)s", "TITLE").replace("%(format_id)s", str(infos[0].get("format_id", "x"))).replace("%(_|$)s", "$").replace("\0", "%")
 out.parent.mkdir(parents=True, exist_ok=True)
 if "--download-sections" in a:                   # 截一片：和真的一样靠 ffmpeg，-copyts 保留绝对时间
     sec = lambda t: sum(float(v) * 60 ** i for i, v in enumerate(reversed(t.split(":"))))
@@ -68,9 +68,21 @@ if "--download-sections" in a:                   # 截一片：和真的一样�
     maps = ["-map", "0", "-map", "1:a"] if plan.get("audio") else []
     sys.exit(subprocess.call(["ffmpeg", "-v", "error", "-y", "-nostdin"] + ins + maps + ["-c", "copy", "-f", {"mkv": "matroska", "webm": "webm"}.get(ext, "mp4"), str(out)]))
 src = pathlib.Path(plan["source"]); n = src.stat().st_size     # 整条
+if plan.get("nothing"):                          # 已经下过了，什么都不做
+    sys.exit(0)
+part = out.with_suffix(".mp4.part")              # 和真的一样：只看文件名，有 .part 就从它的末尾接着下
+data = (part.read_bytes() if part.exists() else b"")
+data += src.read_bytes()[len(data):]
+if plan.get("stop_at"):                          # 下到这么多字节时被停掉
+    part.write_bytes(data[:plan["stop_at"]]); sys.exit(1)
+if part.exists():
+    part.unlink(); src = part.with_suffix(""); src.write_bytes(data)
 print("SIZES %d" % n, flush=True)
 print("GOT %d x" % n, flush=True)
-sys.exit(subprocess.call(["ffmpeg", "-v", "error", "-y", "-nostdin", "-i", str(src), "-c", "copy", str(out)]))
+rc = subprocess.call(["ffmpeg", "-v", "error", "-y", "-nostdin", "-i", str(src), "-c", "copy", str(out)])
+if src.parent == out.parent:
+    src.unlink()
+sys.exit(rc)
 '''
 
 
@@ -149,7 +161,7 @@ class World:
             "import sys, time\nif any(a.endswith('taneko.py') for a in sys.orig_argv):\n"
             "    time.sleep = lambda s, real=time.sleep: real(min(s, 0.05))\n", "utf-8")
         self.server = Server(self.files)
-        self.info, self.source, self.extra = {}, "", {}     # extra：假 yt-dlp 的 stderr / rc / sleep / fail_from / audio / piece_source / in_list
+        self.info, self.source, self.extra = {}, "", {}     # extra：假 yt-dlp 的 stderr / rc / sleep / fail_from / audio / piece_source / in_list / stop_at / nothing
         self.env = dict(os.environ, FAKE_DIR=str(self.dir), TANEKO_PROJECTS=str(self.projects),
                         PYTHONPATH=str(self.dir / "py"), PYTHONUTF8="1", no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
         self.env.pop("PYTHONUNBUFFERED", None)      # 和用户的终端一样：接到管道时输出先攒着

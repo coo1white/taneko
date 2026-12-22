@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """fetch：可续传的下载。
 
-- 整条视频（meta.json 没有 section.download）：交给 yt-dlp 直接下整个文件，它自己会续传，不切片、不拼接。
+- 整条视频（meta.json 没有 section.download）：交给 yt-dlp 直接下整个文件，它自己会续传，不切片、不拼接（whole.py）。
 - 一段（section.download，如 "4:13:00-5:08:00"）：先试按索引下载（ranges.py）：读文件自带的索引，只下这段的字节，
   速度和整条下载一样，断了接着下；下完无损切到这段并检查。格式没有索引（HLS、直播等）或加了 --sections 时，改用分段下载。
 - 分段下载（sections.py）：yt-dlp 截取片段靠 ffmpeg，很慢（约 2 倍实时），断了不能续传，所以像种子一样按“片”管理：
@@ -21,7 +21,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from .. import hls, progress, ranges, sections, stitch
+from .. import hls, progress, ranges, sections, stitch, whole
 from ..core import Fail, Stage, count, die, lock, move, span, tool_cmd
 from ..project import load_meta, project_dir, video_path
 
@@ -56,13 +56,6 @@ def _save(d: Path, want: dict, ok: bool, mode: str = "w", fmt=None) -> None:
         f.write(json.dumps({"want": want, "finished": ok, "format": fmt}))
 
 
-def _whole_ok(v: Path, r: dict) -> bool:
-    """整条不比时长，只看：能读出时长（被强行停掉的半个 mkv 读不出）；上次没下完时，旁边没有 yt-dlp 换封装用的原文件
-    （换到一半按 Ctrl+C，ffmpeg 会把半个 mkv 收尾写好，光看它看不出来）。"""
-    left = r.get("finished") is False and any(v.with_suffix(e).exists() for e in (".mp4", ".webm", ".flv", ".mov", ".ts"))
-    return bool(stitch.video_duration(v)) and not left
-
-
 def done(d: Path, meta: dict) -> bool:
     v, exp, r = video_path(d, meta), expected_duration(meta), _record(d)
     if not v.exists() or (r and (r.get("want") != _want(meta) or not r.get("finished"))):   # 改了网址或范围；没下完或没通过检查
@@ -70,7 +63,7 @@ def done(d: Path, meta: dict) -> bool:
     if exp is not None and (d / "_parts").exists() and not r:
         return False
     _need_tools()
-    ok = _whole_ok(v, r) if exp is None else stitch.duration_ok(stitch.video_duration(v), exp)
+    ok = whole.ok(v, r) if exp is None else stitch.duration_ok(stitch.video_duration(v), exp)
     if ok and not r:        # 旧版本下好的：从现在起记住是哪一段，以后改了才看得出来
         with contextlib.suppress(OSError):
             _save(d, _want(meta), True, "x")      # x：别的 taneko 刚写了记录就不动它
@@ -101,7 +94,6 @@ def _has_firefox() -> bool:
 
 # 只要一个视频：网址带 &list= 时只下它自己；网址就是一个列表时一个都不下（不然会互相覆盖，或者下成别的视频）
 ONE = ["-q", "--no-warnings", "--no-playlist", "-I", "1", "--match-filters", "!playlist_index", "--match-filters", "playlist_count=1"]
-MANY = "这个网址里不止一个视频（例如播放列表、合集）。打开要下的那个视频，把它自己的网址写进 meta.json 的 source_url，再重跑。"
 
 
 class _Job:
@@ -160,29 +152,6 @@ def _set_aside(j: _Job, files: list, why: str) -> None:
     print("%s，移到 %s，不要了可以删" % (why, old))
 
 
-def _fetch_whole(j: _Job) -> None:
-    """整条视频：yt-dlp 直接下，断了重跑会从 .part 接着下；下完检查视频和音频。"""
-    print("下载整条视频，格式 %s（断了重跑同一条命令，会接着下）" % j.fmt, flush=True)
-    print("正在取视频地址（有时要等十几秒）……", flush=True)
-    p = subprocess.Popen(j.ytdlp + ["--progress", "--newline"] + j.cookies + j.conn + [
-        "-f", j.fmt, "--merge-output-format", "mkv", "--remux-video", "mkv", "--no-simulate", "--abort-on-unavailable-fragments",
-        "-O", "before_dl:SIZES %(filesize,filesize_approx)d",
-        "--progress-template", "download:GOT %(progress.downloaded_bytes)s %(info.format_id)s",
-        "-P", ".", "-o", j.name.replace("%", "%%").replace("$", "%(_|$)s") + ".%(ext)s", j.url],
-        cwd=j.d, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
-    rc = progress.from_ytdlp(p.stdout)
-    rc = p.wait() or rc
-    if rc == 0 and not j.out.exists():
-        die(MANY)
-    if rc != 0:
-        die("下载没有完成（退出码 %s），原因看上面 yt-dlp 的报错。重跑同一条命令会接着下。" % rc)
-    ok, msg = stitch.verify(j.out, need_video=False, own=lambda *_: True)    # 缺了片 yt-dlp 会报错，所以还有空档就是源视频自带的
-    print("检查结果：" + msg)
-    if not ok:
-        die("%s 没通过检查：%s。删掉它再重跑 fetch。" % (j.out.name, msg))
-    print("完成：%s" % j.out)
-
-
 def _formats(j: _Job) -> list:
     """yt-dlp 选中的格式（视频+音频时是两个）。不是单个文件、也不是 HLS 播放列表，就抛 NoIndex。"""
     for n in (1, 2):    # B 站等偶尔临时拒绝，过几秒再试一次就好（2026-11-17 在 WSL 上遇到）
@@ -199,7 +168,7 @@ def _formats(j: _Job) -> list:
         die("yt-dlp 取不到这个视频的信息：%s\n网站要求登录时（例如 YouTube 说要确认不是机器人），在浏览器里登录这个网站，"
             "再在 meta.json 的 \"fetch\" 里写 \"browser\": \"firefox\"（或你用的浏览器），然后重跑。"
             "\n没有浏览器的服务器：从浏览器导出 cookies.txt，在 \"fetch\" 里写 \"cookies\": \"文件路径\"。" % why)
-    info = json.loads((r.stdout.strip() or die(MANY)).splitlines()[-1])
+    info = json.loads((r.stdout.strip() or die(whole.MANY)).splitlines()[-1])
     (w0, w1), dur = j.want["range"], info.get("duration")       # 直播的时长还在变，不能信；没报时长就照旧下
     if not j.a.sections and dur and info.get("live_status") not in ("is_live", "post_live") and (w0 >= dur or w1 > dur + stitch.slack(w1 - w0)):
         die("视频只有 %s 长，要下的是 %s → %s。改 meta.json 里的 \"download\"，再重跑。（要是网站把时长写错了，用 fetch 加 --sections 直接下）"
@@ -344,7 +313,7 @@ def _locked(j: _Job, a) -> None:
         old += [p for p in (j.parts, rec) if p.exists()]
         if old != [rec]:
             _set_aside(j, old, "重新下载" if again else "网址、范围或画质改过了，以前下的接不上")
-    elif j.want["range"] is None and j.out.exists() and not _whole_ok(j.out, r):    # 留着的话，yt-dlp 会说已经下过
+    elif j.want["range"] is None and j.out.exists() and not whole.ok(j.out, r):    # 留着的话，yt-dlp 会说已经下过
         _set_aside(j, [j.out], "%s 没写完或打不开" % j.out.name)
     elif a.force and j.parts.exists() and (r.get("finished") is not False or
                                            (j.parts / "_bad.mkv").exists() and not (j.parts / "force").exists()):
@@ -365,7 +334,7 @@ def _locked(j: _Job, a) -> None:
 
 def _fetch(j: _Job, a) -> None:
     if not j.sec.get("download"):
-        return _fetch_whole(j)
+        return whole.fetch(j)
     w0, w1 = span(j.sec["download"])
     if not a.sections and not (j.parts / "seed.mkv").exists():
         if j.out.exists() and not a.force and stitch.duration_ok(stitch.video_duration(j.out) or 0.0, w1 - w0):
