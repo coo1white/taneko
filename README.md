@@ -128,7 +128,7 @@ taneko run game3
 下载时屏幕上有进度条。`taneko status` 列出所有项目，哪些下完了、哪些还没。
 
 **我有一个以前没下完的文件，能用吗？**
-能。把它改名成 `name` 写的名字（例如 `game3.mkv`），放进项目文件夹，运行 `taneko fetch game3 --sections`，只补缺的部分。直接 `run` 时，YouTube、B 站这类视频会整段重下（通常更快），旧文件不用，也不删，改名为 `game3.mkv.old` 留着。
+能。把它改名成 `name` 写的名字（例如 `game3.mkv`），放进项目文件夹，运行 `taneko fetch game3 --sections`，只补缺的部分。直接 `run` 时，YouTube、B 站这类视频会整段重下（通常更快），旧文件不用，也不删，改名为 `game3.mkv.old` 留着。下整条视频的项目（没写 `--section`）不能这样用：文件夹里有能打开的 `game3.mkv` 就算下完了，会直接跳过。
 
 它要是和这一段的画面对不上，会报错。这时运行 `taneko fetch game3 --sections --no-seed`，就不用它、从头下，旧文件同样改名留着。
 
@@ -144,8 +144,18 @@ taneko run game3
 **在没有浏览器的服务器上下？**
 YouTube 和 B 站常常拦云服务器的地址，要求登录。在自己电脑的浏览器里导出 cookies.txt（Netscape 格式，用浏览器扩展导出），传到服务器上，在 `meta.json` 的 `"fetch"` 里写 `"cookies": "文件路径"`（相对路径从项目文件夹算；Windows 路径里的 `\` 写成 `/`），或者给 `fetch` 加 `--cookies 文件路径`。这个文件等于你的登录状态，别发给别人，也别放进 git。
 
+**怎么更新？**
+网站一改版，旧的 yt-dlp 就可能下不了，要更新它。两样要分开更新，只更新 Taneko 不会带上 yt-dlp：
+
+```bash
+pipx upgrade taneko
+pipx runpip taneko install -U "yt-dlp[default]"
+```
+
+Taneko 用的是和它装在一起的那份 yt-dlp，更新电脑上另外装的 yt-dlp 没有用。
+
 **下载失败了？**
-看屏幕上“错误：”后面的说明，照着做，再跑一次。还不行就[提一个 issue](https://github.com/coo1white/taneko/issues)，附上屏幕上的输出。
+看屏幕上“错误：”后面的说明，照着做，再跑一次。说明里有 404 时，是网址写错了，或者视频已经删了，重跑和登录都没有用：先在浏览器里打开网址看看。还不行就[提一个 issue](https://github.com/coo1white/taneko/issues)，附上屏幕上的输出。
 
 ## 进阶
 
@@ -183,11 +193,27 @@ taneko doctor               # 检查工具
 <details>
 <summary><b>从源码运行（不用 pipx）</b></summary>
 
+**Windows**：
+
 ```bash
 git clone https://github.com/coo1white/taneko.git
-python -m pip install yt-dlp
+python -m pip install "yt-dlp[default]"
 python taneko/taneko.py doctor
 ```
+
+**macOS / Linux**：系统的 Python 常常不让直接用 pip 装东西（报 `externally-managed-environment`），所以先建一个虚拟环境。Ubuntu / Debian 要先 `sudo apt install python3-venv`。
+
+```bash
+git clone https://github.com/coo1white/taneko.git
+python3 -m venv taneko/.venv
+source taneko/.venv/bin/activate
+python -m pip install "yt-dlp[default]"
+python taneko/taneko.py doctor
+```
+
+重新打开终端后，先再运行一次 `source taneko/.venv/bin/activate`。
+
+`[default]` 不能省：少了它，下 YouTube 要用的 yt-dlp-ejs 不会装上，`doctor` 也看不出来。以后更新 yt-dlp，再跑一次 pip 那一行，加上 `-U`。
 
 下面所有 `taneko` 命令都换成 `python taneko/taneko.py`。从源码运行时，项目放在代码文件夹旁边的 `projects/`。
 
