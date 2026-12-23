@@ -11,6 +11,10 @@
 > 只下长视频里的一段：和下整条一样快，断了接着下。
 > Download just one part of a long video: as fast as the whole file, and it resumes if it stops.
 
+**不再更新：** 0.1.3 是最后一版，不再加功能，也不再回复 issue。现有的功能照常能用。网站改版后下不了时，多半更新 yt-dlp 就好，做法见“怎么更新？”。
+
+**No longer updated:** 0.1.3 is the last version. It keeps working; if a site changes, update yt-dlp.
+
 ## 它能做什么
 
 - **只下你要的一段**：写好开始和结束时间，只下这段，速度和下整条一样。
