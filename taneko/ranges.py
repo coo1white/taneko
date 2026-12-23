@@ -6,6 +6,8 @@
 """
 import contextlib
 import http.client
+import http.cookiejar
+import http.cookies
 import json
 import re
 import struct
@@ -15,10 +17,12 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-CHUNK = 10 * 1024 * 1024
-HEAD = 1024 * 1024
+CHUNK, HEAD = 10 * 1024 * 1024, 1024 * 1024
 REFUSED_WAITS = (2, 5, 10, 20)   # YouTube 新给的地址常常先回 403，等几秒就能读（2026-11-16 在 Windows 上实测）
 WHY = {404: "：地址失效了，或者文件被删了", 410: "：地址失效了，或者文件被删了", 416: "：要的位置超出了文件", 429: "：请求太多，被限速了，过一会儿再试", 503: "：服务器忙，过一会儿再试"}
+
+# yt-dlp 写一个 cookie 的固定顺序。按顺序认，名字恰好叫 Domain、Path 的 cookie 才不会改掉前一个的范围
+_COOKIE = re.compile(r'(?:^|; )([^=;]+)=("(?:[^"\\]|\\.)*"|[^;]*)(?:; Domain=([^;]+))?(?:; Path=((?:[^;]|;(?! ))*))?(; Secure(?=;|$))?(?:; Expires=(\d+)(?=;|$))?')
 
 
 class NoIndex(Exception):
@@ -46,6 +50,36 @@ class NotServed(OSError):
     """服务器明确不给（不支持 Range、地址失效……），不是临时的毛病。"""
 
 
+class _Login(urllib.request.HTTPCookieProcessor, urllib.request.HTTPRedirectHandler):
+    """登录信息只给它所属的网站，每个请求（跳转过去的也算）都重新判断。请求头里的 Cookie（旧的 yt-dlp 这样写）没说属于谁，不发。Authorization 只给第一个请求去的网站，从 http 换成 https 也算（和 yt-dlp 一样）；代理的密码只给代理。"""
+    home = None
+
+    def http_request(self, req):
+        here = urllib.parse.urlsplit(req.full_url)[:2]
+        self.home = self.home or here       # 播放列表的分片可能在别的网站上：列表被转走了，或里面就这样写
+        if here not in (self.home, ("https", self.home[1])):
+            req.remove_header("Authorization")
+        req.remove_header("Cookie")
+        return super().http_request(req)
+    https_request = http_request
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        new.remove_header("Proxy-authorization")    # 新地址还要走代理的话，urllib 会再加上
+        return new
+
+
+def opener(cookies=None):
+    """发请求用的 opener，见 _Login。一个文件（或一个播放列表）建一次就够，不要每次请求都建。cookies：yt-dlp 为这个格式给的登录信息，写成“名=值; Domain=…; Path=…; Secure; 名=值; …”，按域名、路径、Secure 决定带不带。"""
+    jar = http.cookiejar.CookieJar(http.cookiejar.DefaultCookiePolicy(strict_ns_domain=2))     # 2：域名前没有点的只给那一台主机，不给子域名（和浏览器一样）
+    for name, value, dom, path, secure, until in _COOKIE.findall(cookies or ""):
+        value = http.cookies.SimpleCookie().value_decode(value)[0]
+        if dom and re.fullmatch(r"[ -~\xa0-\xff]*", name + value):   # 没写域名的会发给所有网站；换行、中文等写不进请求头。都不带
+            jar.set_cookie(http.cookiejar.Cookie(0, name, value, None, False, dom, dom.startswith("."), dom.startswith("."),
+                                                 path or "/", True, bool(secure), until or None, False, None, None, {}))
+    return urllib.request.build_opener(_Login(jar))
+
+
 @contextlib.contextmanager
 def plain_errors():
     """把 Python 的网络报错换成 OSError（才会重试）和看得懂的话；403 是 Refused，不用再试的是 NotServed。"""
@@ -54,18 +88,16 @@ def plain_errors():
     except urllib.error.HTTPError as e:
         if e.code == 403:
             raise Refused("服务器拒绝了这个地址（HTTP 403）") from e
-        bad = NotServed if 400 <= e.code < 500 and e.code not in (408, 429) else OSError
-        raise bad("服务器返回 HTTP %d%s" % (e.code, WHY.get(e.code, ""))) from e
+        raise (NotServed if 400 <= e.code < 500 and e.code not in (408, 429) else OSError)("服务器返回 HTTP %d%s" % (e.code, WHY.get(e.code, ""))) from e
     except http.client.HTTPException as e:
         raise OSError("连接断在半路，或者回应看不懂（%s）" % type(e).__name__) from e
 
 
-def getter(url: str, headers=None, timeout=60):
-    """返回 get(a, b, sink=None)：读字节 a..b（含两端）。给了 sink 就边收边交给它（每次最多 64 KiB），否则返回全部字节。
-    读过一次后，get.total 是服务器报的文件总大小（没报则为 None）。"""
+def getter(url: str, headers=None, timeout=60, cookies=None):
+    """返回 get(a, b, sink=None)：读字节 a..b（含两端）。给了 sink 就边收边交给它（每次最多 64 KiB），否则返回全部字节。读过一次后，get.total 是服务器报的文件总大小（没报则为 None）。"""
     def get(a, b, sink=None):
         h, data, n, want = dict(headers or {}, Range="bytes=%d-%d" % (a, b)), [], 0, b - a + 1
-        with plain_errors(), urllib.request.urlopen(urllib.request.Request(ascii_url(url), headers=h), timeout=timeout) as r:
+        with plain_errors(), web.open(urllib.request.Request(ascii_url(url), headers=h), timeout=timeout) as r:
             # 先核对再收：有的服务器或代理给整个文件、别的位置，或者一个登录网页（HTTP 200）
             m = re.match(r"\D*(\d{1,18})-(\d{1,18})/(\d{1,18}(?!\d)|\*)", r.headers.get("Content-Range") or "")
             how = " ".join(v for k, v in r.headers.items() if k.lower() in ("content-encoding", "transfer-encoding"))
@@ -84,7 +116,7 @@ def getter(url: str, headers=None, timeout=60):
         if n != want:
             raise OSError("服务器返回了 %d 字节，应为 %d 字节" % (n, want))
         return b"".join(data)
-    get.total = None
+    get.total, web = None, opener(cookies)
     return get
 
 

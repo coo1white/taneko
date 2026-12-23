@@ -11,6 +11,10 @@
 > 只下长视频里的一段：和下整条一样快，断了接着下。
 > Download just one part of a long video: as fast as the whole file, and it resumes if it stops.
 
+**不再更新：** 0.1.3 是最后一版，不再加功能，也不再回复 issue。现有的功能照常能用。网站改版后下不了时，多半更新 yt-dlp 就好，做法见“怎么更新？”。
+
+**No longer updated:** 0.1.3 is the last version. It keeps working; if a site changes, update yt-dlp.
+
 ## 它能做什么
 
 - **只下你要的一段**：写好开始和结束时间，只下这段，速度和下整条一样。
@@ -312,6 +316,7 @@ Taneko 只调用这些工具，不打包它们的代码。请自行安装，并�
 - 只下你有权下载的内容。遵守平台条款和当地法律；转载前确认版权。
 - 默认读取本机 Firefox 的登录信息（cookies），只在本地用，不写文件、不上传。
 - 用 cookies 文件时，Taneko 只读它，不改它：yt-dlp 用的是一份临时副本，只有你能打开，用完就删（按 Ctrl+C、关掉终端窗口时也删；突然断电，或在 Windows 上直接关窗口时可能会留下，在系统的临时文件夹里，名字以 `taneko-` 开头）。文件只在本地用，不上传。
+- 服务器和别人共用时，别在上面用你的登录信息：改用分段下载时，yt-dlp 会把 cookies 写在 ffmpeg 的命令行上，同一台机器上的别人看得到。
 
 ## 致敬 BitTorrent
 

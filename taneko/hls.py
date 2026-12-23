@@ -15,10 +15,12 @@ from .progress import Bar
 from .ranges import NoIndex, _retry, ascii_url
 
 
-def opener(headers=None, timeout=60):
+def opener(headers=None, timeout=60, cookies=None):
     """返回 fetch(url) -> bytes；403 变成 Refused（等一等再试，见 ranges.REFUSED_WAITS）。"""
+    web = ranges.opener(cookies)
+
     def fetch(url):
-        with ranges.plain_errors(), urllib.request.urlopen(urllib.request.Request(ascii_url(url), headers=dict(headers or {})), timeout=timeout) as r:
+        with ranges.plain_errors(), web.open(urllib.request.Request(ascii_url(url), headers=dict(headers or {})), timeout=timeout) as r:
             fetch.url = r.url       # 可能被转到了别的地址：播放列表里的相对地址要从转到的地址算
             data = r.read()
             i = 0       # fMP4 的每一块开头写着自己多长，加起来比收到的多，就是只有前半截

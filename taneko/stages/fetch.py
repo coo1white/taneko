@@ -128,7 +128,7 @@ class _Job:
         for f in [f for f in self.fs if "m3u8" in str(f.get("protocol")) and f.get("url")]:
             try:
                 with contextlib.suppress(ranges.NoIndex):
-                    hls.load(hls.opener(f.get("http_headers")), f["url"], *self.want["range"], joins=self.joins[0])
+                    hls.load(hls.opener(f.get("http_headers"), cookies=f.get("cookies")), f["url"], *self.want["range"], joins=self.joins[0])
             except OSError as e:
                 print("读不到播放列表（%s），没法查视频中途有没有换编码：下完看一下画面对不对" % e)
 
@@ -219,12 +219,12 @@ def _ranges_once(j: _Job, w0: float, w1: float) -> None:
             j.parts.mkdir(exist_ok=True)
             print("按播放列表下载格式 %s" % f["format_id"], flush=True)
             j.joins.append([])
-            t0 = hls.download(hls.opener(f.get("http_headers")), f["url"], dst, a, w1, log=lambda m: print(m, flush=True), joins=j.joins[-1])
+            t0 = hls.download(hls.opener(f.get("http_headers"), cookies=f.get("cookies")), f["url"], dst, a, w1, log=lambda m: print(m, flush=True), joins=j.joins[-1])
             if shift is None:       # 分片里的时间戳可能不从 0 算：用第一个 HLS 格式（有视频时是视频）的第一片对齐播放列表的时间
                 pk = stitch.video_packets(dst) or stitch.audio_packets(dst)
                 shift, a = (pk[0][0] - t0 if pk else 0.0), min(a, t0)
             continue
-        get = ranges.getter(f["url"], f.get("http_headers"))    # 视频已下完也要读索引：声音要从它的关键帧开始下
+        get = ranges.getter(f["url"], f.get("http_headers"), cookies=f.get("cookies"))    # 视频已下完也要读索引：声音要从它的关键帧开始下
         init, frags = ranges.index(f["ext"], get)
         size = get.total or f.get("filesize")   # 以服务器报的为准：yt-dlp 说的可能没有，也可能不对
         if not size:

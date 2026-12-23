@@ -137,7 +137,7 @@ class Environment(unittest.TestCase):
     def test_python_without_root_certificates_still_uses_sections(self):
         """macOS 上 python.org 装的 Python 常没有根证书：重跑多少次都一样，不能停在这里。"""
         bad = urllib.error.URLError(ssl.SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed"))
-        with mock.patch("urllib.request.urlopen", side_effect=bad), mock.patch("time.sleep"), self.assertRaises(ranges.NoIndex):
+        with mock.patch("urllib.request.OpenerDirector.open", side_effect=bad), mock.patch("time.sleep"), self.assertRaises(ranges.NoIndex):
             ranges.index("mp4", ranges.getter("https://x.test/v"))
 
     def test_playlists_without_root_certificates_use_sections_too(self):
@@ -145,7 +145,7 @@ class Environment(unittest.TestCase):
         self.w.info = self.w.fmt("h.m3u8", acodec="aac")
         self.init("--section", "10-20")
         bad = urllib.error.URLError(ssl.SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed"))
-        with mock.patch("urllib.request.urlopen", side_effect=bad):
+        with mock.patch("urllib.request.OpenerDirector.open", side_effect=bad):
             rc, out = self.here("run", str(self.w.projects / "p"))
         self.assertEqual(rc, 0, out)
         self.assertIn("改用分段下载", out)

@@ -28,7 +28,7 @@ class Opener(unittest.TestCase):
         r = mock.MagicMock(url="https://cdn.test/moved.m3u8")
         r.__enter__.return_value = r
         r.read.side_effect = error if isinstance(error, http.client.HTTPException) else [body]
-        with mock.patch("urllib.request.urlopen", side_effect=error if isinstance(error, OSError) else [r]) as self.call:
+        with mock.patch("urllib.request.OpenerDirector.open", side_effect=error if isinstance(error, OSError) else [r]) as self.call:
             fetch = hls.opener(headers)
             return fetch("https://x.test/片.m3u8"), fetch
 
